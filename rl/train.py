@@ -306,8 +306,13 @@ def main() -> None:
         if a.race:
             venv.set_pool(cb.pool)
         try:
-            model.learn(total_timesteps=a.steps, callback=cb, reset_num_timesteps=not a.resume)
-            cb.evaluate(int(model.num_timesteps))
+            # --steps is the total for the run: a resumed run trains only what is left
+            left = a.steps - int(model.num_timesteps) if a.resume else a.steps
+            if left > 0:
+                model.learn(total_timesteps=left, callback=cb, reset_num_timesteps=not a.resume)
+                cb.evaluate(int(model.num_timesteps))
+            else:
+                run.log(f"already at {int(model.num_timesteps):,} steps (--steps {a.steps:,}): nothing to do")
             status = "stopped" if run.stop_requested() else "done"
         finally:
             model.save(d / "model.zip")

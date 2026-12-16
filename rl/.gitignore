@@ -2,3 +2,4 @@ runs/
 .venv/
 *.out
 __pycache__/
+pipeline.log

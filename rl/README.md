@@ -43,7 +43,7 @@ bash setup.sh          # .venv 생성, CPU용 torch 설치, 자체 시험
 ```bash
 .venv/bin/python train.py --name fi1-a --stages fi1 --steps 3000000 --envs 16 --workers 2
 .venv/bin/python train.py --name all-a --stages all --steps 30000000 --envs 64 --workers 15 --eval-stages fi1,ke1,ma1,jp3
-.venv/bin/python train.py --name all-a --resume --steps 60000000     # 이어서
+.venv/bin/python train.py --name all-a --resume --steps 60000000     # 이어서 (전체 6천만 걸음이 될 때까지)
 touch runs/all-a/STOP                                                # 모델 저장 후 멈춤
 ```
 
@@ -51,6 +51,20 @@ touch runs/all-a/STOP                                                # 모델 �
 - `--envs`: 동시에 달리는 차 수. 프로세스당 8~16대
 - GPU는 거의 도움이 되지 않습니다. 정책망이 작고 시간 대부분이 물리 계산입니다. 클라우드는 **CPU 코어가 많은 인스턴스**를 고르세요
 - 스테이지 하나는 보통 100만~300만 스텝에서 규칙 봇을 넘습니다. 2코어에서 300만 스텝은 약 15분입니다. 21개 전체(`all`)를 한 정책으로 배우려면 수천만 스텝이 필요합니다
+
+## 한 번에: 혼자 달리기 → 8대 경주 → 서버 끄기
+
+```bash
+tmux                                    # 접속이 끊겨도 계속 돌도록
+bash pipeline.sh                        # 두 학습을 차례로, 서버는 켜 둠
+bash pipeline.sh --shutdown             # 끝나면 5분 뒤 서버를 끔 (취소: sudo shutdown -c)
+tail -f pipeline.log                    # 진행 상황 (다른 tmux 창에서)
+```
+
+- 혼자 달리기가 잘 끝났을 때만(상태가 done 또는 stopped) 8대 경주로 넘어갑니다. 실패해도 `--shutdown`이면 서버는 끕니다 (요금이 계속 나가지 않게)
+- `--shutdown`은 비밀번호 없이 `sudo`가 되어야 합니다. 시작 전에 확인하고, 안 되면 아무것도 시작하지 않습니다
+- 설정은 환경 변수로 바꿉니다: `SOLO_STEPS=80000000 RACE_STEPS=50000000 WORKERS=56 bash pipeline.sh --shutdown`. 기본은 각 5천만 걸음, 게임 프로세스 = 코어 수 − 4, 차 = 프로세스 × 8
+- 중간에 멈췄다면 같은 명령을 다시 실행하면 이어서 합니다 (`--steps`는 이어 갈 때도 전체 목표 걸음 수)
 
 ## 클라우드에서 돌리고 커뮤니티에서 보기
 
@@ -80,3 +94,4 @@ touch runs/all-a/STOP                                                # 모델 �
 | `train.py` | PPO 학습, 평가, 정책 내보내기 |
 | `runlog.py` | 실행 기록 파일 |
 | `setup.sh`, `sync_runs.sh` | 설치, 다른 컴퓨터 실행 가져오기 |
+| `pipeline.sh` | 혼자 달리기 → 8대 경주 → (선택) 서버 끄기 |
