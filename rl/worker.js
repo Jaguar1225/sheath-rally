@@ -8,10 +8,11 @@
 const readline = require('readline');
 const { loadGame } = require('./game.js');
 const { RallyEnv } = require('./env.js');
+const { RaceEnv } = require('./race_env.js');
 
 const g = loadGame();
 const OBS_N = g.RL_OBS_N, forward = (p, o) => g.rlForward(p, o);
-let envs = [];
+let envs = [], races = null;   // solo: envs, one car each. race: races, `learners` env slots each
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const r4 = (v) => Math.round(v * 1e4) / 1e4;
 const arr = (o) => Array.from(o, r4);
@@ -20,8 +21,30 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch (e) { out({ error: 'bad json' }); return; }
   try {
-    if (m.cmd === 'init') {
-      envs = [];
+    if (m.cmd === 'init' && m.mode === 'race') {
+      races = [];
+      for (let i = 0; i < m.races; i++) races.push(new RaceEnv(g, { car: m.car, stages: m.stages, seed: (m.seed || 1) * 1000 + i, cars: m.cars, learners: m.learners, randomStart: m.randomStart, botShare: m.botShare }));
+      out({ obs_n: g.RL_RACE_N, slots: m.races * m.learners });
+    } else if (m.cmd === 'pool') {
+      for (const r of races || []) r.setPool(m.pool);
+      out({ ok: true, n: (m.pool || []).length });
+    } else if (m.cmd === 'reset' && races) {
+      out({ obs: races.flatMap((r) => r.reset().map(arr)) });
+    } else if (m.cmd === 'step' && races) {
+      const obs = [], rew = [], done = [], info = [];
+      let k = 0;
+      for (const r of races) {
+        const n = r.o.learners, s = r.step(m.actions.slice(k, k + n)); k += n;
+        if (s.done) {
+          const fresh = r.reset();
+          s.obs.forEach((o, i) => { rew.push(r4(s.rew[i])); done.push(true); info.push(Object.assign({ final_obs: arr(o) }, s.info[i])); obs.push(arr(fresh[i])); });
+        } else s.obs.forEach((o, i) => { rew.push(r4(s.rew[i])); done.push(false); info.push(null); obs.push(arr(o)); });
+      }
+      out({ obs, rew, done, info });
+    } else if (m.cmd === 'evalrace') {
+      out(evalRace(m.stage, m.policy, m.pool, m.car));
+    } else if (m.cmd === 'init') {
+      envs = []; races = null;
       for (let i = 0; i < m.n; i++) envs.push(new RallyEnv(g, { car: m.car, stages: m.stages, seed: (m.seed || 1) * 1000 + i, randomStart: m.randomStart == null ? 0.5 : m.randomStart }));
       out({ obs_n: OBS_N });
     } else if (m.cmd === 'reset') {
@@ -48,6 +71,10 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
 
 // one full run from the start line with a policy exported by export_policy.py; trace = positions 10 a second (for replays)
 function evalRun(stage, policy, car, wantTrace) {
+  if (policy.obs_n > g.RL_OBS_N) {           // a racing policy driving alone: a race of one (no rivals in view)
+    const r = evalRace(stage, policy, [], car, 1), f = r.field[0];
+    return { why: f.t ? 'finish' : 'timeout', full: true, stage, t: f.t, hits: f.hits, prog: f.prog, steps: 0, trace: f.xy };
+  }
   const e = new RallyEnv(g, { car: car || 'kestrel', stages: [stage], randomStart: 0 });
   let o = e.reset(true, stage), info = null, n = 0;
   const trace = [];
@@ -57,6 +84,24 @@ function evalRun(stage, policy, car, wantTrace) {
     if (wantTrace && n % 3 === 0) { const c = e.run.car; trace.push(Math.round(c.x * 2), Math.round(c.y * 2), Math.round(c.a * 100)); }
   }
   return Object.assign({ steps: n }, info, wantTrace ? { trace } : {});
+}
+// one full race: the policy in a random seat, the other seven from the pool (or the rule bot); traces for all eight
+function evalRace(stage, policy, pool, car, cars) {
+  const e = new RaceEnv(g, { car: car || 'kestrel', stages: [stage], cars: cars || 8, learners: 1, randomStart: 0, botShare: pool && pool.length ? 0.25 : 1, seed: 7 });
+  e.setPool(pool || []);
+  let o = e.reset(true, stage)[0], s = null, n = 0;
+  const traces = e.runs.map(() => []);
+  while (!s || !s.done) {
+    s = e.step([g.rlForward(policy, o)]); o = s.obs[0]; n++;
+    if (n % 3 === 0) e.runs.forEach((r, i) => { if (r.state !== 'done' || traces[i].length < 3 || !traces[i].doneMark) { traces[i].push(Math.round(r.car.x * 2), Math.round(r.car.y * 2), Math.round(r.car.a * 100)); if (r.state === 'done') traces[i].doneMark = true; } });
+  }
+  const field = e.runs.map((r, i) => {
+    const me = r === e.learnerRuns[0], rv = e.rivals.find((x) => x.run === r);
+    const tr = e.W.track, prog = Math.max(0, Math.min(1, (r.car.fi - tr.startI) / (tr.finishI - tr.startI)));
+    return { who: me ? 'policy' : rv.who.kind === 'bot' ? 'bot ' + rv.who.skill.toFixed(2) : String(rv.who.id), me, place: e.place(r), t: r.state === 'done' ? r.finishT : null, hits: r.hits, prog, xy: traces[i] };
+  });
+  const me = field.find((f) => f.me);
+  return { stage, place: me.place, t: me.t, field };
 }
 function botRun(stage, car, skill) {
   const W = g.buildWorld(g.STAGE_BY_ID[stage]), run = g.makeRun(W, car || 'kestrel', 0);

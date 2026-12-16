@@ -45,13 +45,26 @@ class Worker:
 
 
 class RallyVecEnv(VecEnv):
-    def __init__(self, n_envs: int = 8, workers: int = 1, stages=("fi1",), car: str = "kestrel", seed: int = 1, random_start: float = 0.5):
+    def __init__(self, n_envs: int = 8, workers: int = 1, stages=("fi1",), car: str = "kestrel", seed: int = 1, random_start: float = 0.5,
+                 race: dict | None = None):
+        """race = {"cars": 8, "learners": 4, "bot_share": 0.3}: n_envs learner seats, `learners` per race of `cars`"""
         workers = max(1, min(workers, n_envs))
-        self.split = [n_envs // workers + (1 if i < n_envs % workers else 0) for i in range(workers)]
+        if race:
+            nr = max(1, n_envs // race["learners"])                 # races in all
+            workers = min(workers, nr)
+            per = [nr // workers + (1 if i < nr % workers else 0) for i in range(workers)]
+            self.split = [p * race["learners"] for p in per]
+            n_envs = sum(self.split)
+        else:
+            self.split = [n_envs // workers + (1 if i < n_envs % workers else 0) for i in range(workers)]
         self.ws = [Worker() for _ in range(workers)]
         obs_n = None
         for i, (w, n) in enumerate(zip(self.ws, self.split)):
-            obs_n = w.call({"cmd": "init", "n": n, "car": car, "stages": list(stages), "seed": seed * 100 + i, "randomStart": random_start})["obs_n"]
+            if race:
+                obs_n = w.call({"cmd": "init", "mode": "race", "races": n // race["learners"], "learners": race["learners"], "cars": race["cars"],
+                                "botShare": race.get("bot_share", 0.3), "car": car, "stages": list(stages), "seed": seed * 100 + i, "randomStart": random_start})["obs_n"]
+            else:
+                obs_n = w.call({"cmd": "init", "n": n, "car": car, "stages": list(stages), "seed": seed * 100 + i, "randomStart": random_start})["obs_n"]
         obs_space = spaces.Box(-np.inf, np.inf, (obs_n,), np.float32)
         act_space = spaces.Box(-1.0, 1.0, (4,), np.float32)
         super().__init__(n_envs, obs_space, act_space)
@@ -91,6 +104,13 @@ class RallyVecEnv(VecEnv):
                 infos[i]["episode"] = {"r": float(self._ret[i]), "l": int(self._len[i])}
                 self._ret[i] = 0; self._len[i] = 0
         return np.array(obs, dtype=np.float32), np.array(rew, dtype=np.float32), np.array(done, dtype=bool), infos
+
+    def set_pool(self, pool: list) -> None:
+        """rival policies for the race seats (newest last)"""
+        for w in self.ws:
+            w.send({"cmd": "pool", "pool": pool})
+        for w in self.ws:
+            w.recv()
 
     def close(self):
         for w in self.ws:

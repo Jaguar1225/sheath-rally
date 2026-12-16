@@ -3694,7 +3694,7 @@ const UI = (() => {
       case 'nquit': Audio2.back(); NET.leave(); show('online'); NET.refreshLobby(); break;
       case 'resume': resume(); break;
       case 'pause': if (settingsFrom === 'pause') { show('pause'); } break;
-      case 'restart': startStage(G.W.stage.id, !!G.run2, null, G.ai ? { policy: G.ai.pol, name: G.ai.name, run: G.ai.run_name, car: G.ai.run.car.spec.id } : null); break;
+      case 'restart': startStage(G.W.stage.id, !!G.run2, null, G.ai ? G.ai.src : null); break;
       case 'quit': show('rally', G.W.stage.ci); break;
       case 'champ': Audio2.medal(3); show('champ'); break;
     }
@@ -3732,7 +3732,7 @@ const UI = (() => {
       $('hud').classList.toggle('duel', !!G.run2);
       if (G.run2) toast('P1 WASD · E   P2 arrows · Enter');
       $('hud').classList.toggle('net', !!G.net || !!G.ai);
-      if (G.ai) toast('Racing ' + G.ai.name);
+      if (G.ai) toast(G.ai.cars.length > 1 ? 'Eight-car race: you and ' + G.ai.cars.length + ' AI drivers' : 'Racing ' + G.ai.name);
       if (G.net) { NET.loaded(); toast('Waiting for everyone to load'); }
       // split ticks on the progress bar
       const tr = G.W.track, pr = $('h-prog'); pr.querySelectorAll('b').forEach(b => b.remove());
@@ -4506,9 +4506,11 @@ function duelHud() {
 // The learned driver (sheath-rally/rl). Training runs this same code in Node (rl/game.js loads this file), so what the
 // policy saw while learning is exactly what it sees here. Keep rl/env.js's reward next to these if anything changes.
 const RL_AHEAD = [3, 6, 10, 15, 22, 30, 40, 52, 66, 82, 100, 120], RL_OBS_N = 14 + RL_AHEAD.length * 3, RL_REPEAT = 4;
-function rlObserve(run, o) {
+// racing policies also see the 3 nearest rivals (by distance along the road) and their own place: 17 more numbers
+const RL_RIVALS = 3, RL_RACE_N = RL_OBS_N + RL_RIVALS * 5 + 2;
+function rlObserve(run, o, field) {
   const c = run.car, tr = run.W.track;
-  o = o || new Float32Array(RL_OBS_N);
+  o = o || new Float32Array(field ? RL_RACE_N : RL_OBS_N);
   const ca = Math.cos(c.a), sa = Math.sin(c.a);
   const vf = c.vx * ca + c.vy * sa, vl = -c.vx * sa + c.vy * ca;
   const i = clamp(c.fi | 0, 0, tr.n - 2), hw = tr.w[i] || 50;
@@ -4524,11 +4526,50 @@ function rlObserve(run, o) {
     const dx = P.x - c.x, dy = P.y - c.y;
     o[k++] = (dx * ca + dy * sa) / 300; o[k++] = (-dx * sa + dy * ca) / 300; o[k++] = (tr.w[fi | 0] || hw) / 60;
   }
+  if (field && o.length >= RL_RACE_N) {
+    // nearest rivals along the road, closest first; empty slots are zeros with a far gap
+    const near = [];
+    let place = 1;
+    for (const r of field) {
+      if (r === run) continue;
+      const q = r.car, gap = q.fi - c.fi;
+      if ((r.state === 'done' && run.state !== 'done') || (r.state !== 'done' && run.state !== 'done' && gap > 0)) place++;
+      if (r.state !== 'done' && Math.abs(gap) < 80) near.push([Math.abs(gap), r]);
+    }
+    near.sort((a, b) => a[0] - b[0]);
+    for (let j = 0; j < RL_RIVALS; j++) {
+      const r = near[j] && near[j][1];
+      if (!r) { o[k++] = 0; o[k++] = 0; o[k++] = 0; o[k++] = 0; o[k++] = 1; continue; }
+      const q = r.car, dx = q.x - c.x, dy = q.y - c.y, dvx = q.vx - c.vx, dvy = q.vy - c.vy;
+      o[k++] = clamp((dx * ca + dy * sa) / 150, -2, 2); o[k++] = clamp((-dx * sa + dy * ca) / 150, -2, 2);
+      o[k++] = clamp((dvx * ca + dvy * sa) / 150, -2, 2); o[k++] = clamp((-dvx * sa + dvy * ca) / 150, -2, 2); o[k++] = clamp((q.fi - c.fi) / 80, -1, 1);
+    }
+    o[k++] = (place - 1) / 7; o[k++] = (field.length - 1) / 7;
+  }
   return o;
+}
+// every car pushes every other (training races and the 8-car race against the AI)
+function rlCollide(runs, onHit) {
+  for (let i = 0; i < runs.length; i++) for (let j = i + 1; j < runs.length; j++) {
+    const a = runs[i].car, b = runs[j].car;
+    if (a.air || b.air || runs[i].state === 'done' || runs[j].state === 'done') continue;
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), R = 13;
+    if (!(d < R) || d < 0.01) continue;
+    const nx = dx / d, ny = dy / d, pen = (R - d) / 2;
+    a.x -= nx * pen; a.y -= ny * pen; b.x += nx * pen; b.y += ny * pen;
+    const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+    if (rv < 0) { const jj = -rv * 0.6; a.vx -= nx * jj; a.vy -= ny * jj; b.vx += nx * jj; b.vy += ny * jj; if (onHit) onHit(runs[i], runs[j], -rv); }
+  }
+}
+// a grid of two-wide rows behind the line (or behind any point fi), slot 0 at the front left
+function rlGrid(W, runs, fi) {
+  const tr = W.track, P = {};
+  fi = fi == null ? tr.startI - 9 : fi;
+  runs.forEach((r, s) => { trackPoint(tr, fi - (s >> 1) * 9, s & 1 ? 16 : -16, P); r.car.x = P.x; r.car.y = P.y; r.car.a = P.a; r.car.fi = fi - (s >> 1) * 9; r.car.vx = r.car.vy = 0; });
 }
 // policy exported by rl/train.py: normalise, tanh layers, mean action
 function rlForward(p, obs) {
-  const n = obs.length, x = new Float32Array(n);
+  const n = p.mean.length, x = new Float32Array(n);   // a solo policy given race observations reads only the solo part
   for (let i = 0; i < n; i++) { const v = (obs[i] - p.mean[i]) / Math.sqrt(p.var[i] + 1e-8); x[i] = v < -p.clip ? -p.clip : v > p.clip ? p.clip : v; }
   let h = x;
   for (const L of p.layers) {
@@ -4739,57 +4780,63 @@ function netStandings() {
   e.innerHTML = rows.map((r, i) => '<div class="' + (r.me ? 'me' : '') + '"><b>' + (i + 1) + '</b><span>' + NET.esc(r.name) + '</span><em>' + (r.t != null ? fmtTime(r.t) : prog(r.fi)) + '</em></div>').join('');
 }
 function netClear() {
-  G.net = null; G.others = null; if (G.ai && G.ai.tag) G.ai.tag.remove(); G.ai = null;
+  G.net = null; G.others = null; if (G.ai) for (const c of G.ai.cars) if (c.tag) c.tag.remove(); G.ai = null;
   for (const o of NET.cars) if (o.tag) o.tag.remove();
   const t = document.getElementById('h-tags'); if (t) t.innerHTML = '';
   const n = document.getElementById('h-net'); if (n) n.innerHTML = '';
 }
 
 // ==== 94_ai.js ====
-// Race a learned driver. The policy comes from the community server (rl runs, /api/rally-rl); it drives its own car in this
-// page with the same physics, and our car bounces off it the way it does off online cars.
+// Race learned drivers. The policies come from the community server (rl runs, /api/rally-rl). On a stage that a racing
+// run has learned, you line up with 7 AI cars (its best policy and earlier versions from its league); otherwise one solo AI.
+// The AI cars run here with the same physics, see the field the way they did in training, and everybody bumps everybody.
 function setupAi(W, ai) {
-  const run = makeRun(W, ai.car || 'kestrel', 3), tr = W.track, P = {};
-  for (const [r, off] of [[G.run, -16], [run, 16]]) { trackPoint(tr, tr.startI - 9, off, P); r.car.x = P.x; r.car.y = P.y; r.car.a = P.a; }
-  G.ai = { run, pol: ai.policy, name: ai.name || 'AI', inp: { steer: 0, thr: 0, brk: 0, hb: false, boost: false }, obs: new Float32Array(RL_OBS_N), k: 0, tag: null, user: ai.name || 'AI' };
-  G.ai.car = run.car; G.others = [run.car];
+  const n = ai.policies.length, all = [G.run], cars = [];
+  for (let i = 0; i < n; i++) { const r = makeRun(W, ai.car || 'kestrel', (i + 1) % 5); all.push(r); cars.push({ run: r, pol: ai.policies[i], name: ai.names[i], inp: { steer: 0, thr: 0, brk: 0, hb: false, boost: false }, obs: new Float32Array(Math.max(RL_RACE_N, ai.policies[i].obs_n || RL_OBS_N)), tag: null }); }
+  // seats: shuffled, you included
+  const seat = all.slice();
+  for (let i = seat.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [seat[i], seat[j]] = [seat[j], seat[i]]; }
+  rlGrid(W, seat);
+  G.ai = { cars, all, k: 0, name: ai.names[0], run: cars[0].run, pol: ai.policies[0], src: ai };
+  G.others = cars.map((c) => c.run.car);
 }
 function aiStep() {
-  const A = G.ai, r = A.run;
-  if (r.state === 'count') r.count = G.run.state === 'count' ? G.run.count : 0;
-  if (A.k++ % RL_REPEAT === 0 && r.state !== 'count') rlAct(rlForward(A.pol, rlObserve(r, A.obs)), A.inp);
-  stepRun(r, A.inp, null);
-  if (r.state === 'done' && !A.doneShown) { A.doneShown = true; if (hasUI) UI.toast(A.name + ' finished ' + fmtTime(r.finishT)); }
+  const A = G.ai, think = A.k++ % RL_REPEAT === 0;
+  for (const c of A.cars) {
+    const r = c.run;
+    if (r.state === 'count') r.count = G.run.state === 'count' ? G.run.count : 0;
+    if (think && r.state === 'run') { const race = (c.pol.obs_n || RL_OBS_N) > RL_OBS_N; rlAct(rlForward(c.pol, rlObserve(r, c.obs, race ? A.all : null)), c.inp); }
+    stepRun(r, c.inp, null);
+    if (r.state === 'run' && r.car.speed < 4) { c.stuck = (c.stuck || 0) + 1; if (c.stuck > 480) { resetCar(r, 0); c.stuck = 0; } } else c.stuck = 0;
+    if (r.state === 'done' && !c.doneShown) { c.doneShown = true; if (hasUI && A.cars.length === 1) UI.toast(c.name + ' finished ' + fmtTime(r.finishT)); }
+  }
 }
-function aiCollide(car) {
-  const o = G.ai.run.car;
-  if (car.air || o.air || G.ai.run.state === 'done') return;
-  const dx = o.x - car.x, dy = o.y - car.y, d = Math.hypot(dx, dy), R = 13;
-  if (d >= R || d < 0.01) return;
-  const nx = dx / d, ny = dy / d; car.x -= nx * (R - d); car.y -= ny * (R - d);
-  const rv = (o.vx - car.vx) * nx + (o.vy - car.vy) * ny;
-  if (rv < 0) { const j = -rv * 0.6; car.vx -= nx * j; car.vy -= ny * j; if (-rv > 30) Audio2.thud(Math.min(1, -rv / 150)); }
-}
+function aiCollide() { rlCollide(G.ai.all, (a, b, v) => { if ((a === G.run || b === G.run) && v > 30) { cam.shake = Math.min(1, cam.shake + 0.2); Audio2.thud(Math.min(1, v / 150)); } }); }
 function aiHud() {
   const A = G.ai; if (!A) return;
-  const box = document.getElementById('h-tags');
-  if (box) {
-    if (!A.tag) { A.tag = document.createElement('div'); A.tag.className = 'ntag'; A.tag.textContent = A.name; box.appendChild(A.tag); }
-    const dpr = Math.min(3, window.devicePixelRatio || 1), f = V.k / dpr, c = A.run.car;
-    A.tag.style.transform = 'translate(' + Math.round((scrX(c.x, c.y) - 1) * f) + 'px,' + Math.round((scrY(c.x, c.y) - c.z - 27) * f) + 'px) translate(-50%,-100%)';
+  const box = document.getElementById('h-tags'), dpr = Math.min(3, window.devicePixelRatio || 1), f = V.k / dpr;
+  if (box) for (const c of A.cars) {
+    if (!c.tag) { c.tag = document.createElement('div'); c.tag.className = 'ntag'; c.tag.textContent = c.name; box.appendChild(c.tag); }
+    const q = c.run.car, x = (scrX(q.x, q.y) - 1) * f, y = (scrY(q.x, q.y) - q.z - 27) * f, on = x > -60 && y > -30 && x < V.W * f + 60 && y < V.H * f;
+    c.tag.style.display = on ? '' : 'none';
+    if (on) c.tag.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px) translate(-50%,-100%)';
   }
+  A.hudT = (A.hudT || 0) - 1; if (A.hudT > 0) return; A.hudT = 10;
   const e = document.getElementById('h-net'); if (!e) return;
-  const me = G.run, r = A.run, tr = G.W.track, pc = (x) => Math.round(clamp((x.car.fi - tr.startI) / (tr.finishI - tr.startI), 0, 1) * 100) + '%';
-  const rows = [{ n: 'You', me: true, t: me.state === 'done' ? me.finishT : null, fi: me.car.fi, s: pc(me) }, { n: A.name, t: r.state === 'done' ? r.finishT : null, fi: r.car.fi, s: pc(r) }];
+  const tr = G.W.track, pc = (r) => Math.round(clamp((r.car.fi - tr.startI) / (tr.finishI - tr.startI), 0, 1) * 100) + '%';
+  const rows = [{ n: 'You', me: true, r: G.run }, ...A.cars.map((c) => ({ n: c.name, r: c.run }))].map((x) => Object.assign(x, { t: x.r.state === 'done' ? x.r.finishT : null, fi: x.r.car.fi }));
   rows.sort((p, q) => (p.t == null) - (q.t == null) || (p.t != null ? p.t - q.t : q.fi - p.fi));
-  e.innerHTML = rows.map((x, i) => '<div class="' + (x.me ? 'me' : '') + '"><b>' + (i + 1) + '</b><span>' + NET.esc(x.n) + '</span><em>' + (x.t != null ? fmtTime(x.t) : x.s) + '</em></div>').join('');
+  e.innerHTML = rows.map((x, i) => '<div class="' + (x.me ? 'me' : '') + '"><b>' + (i + 1) + '</b><span>' + NET.esc(x.n) + '</span><em>' + (x.t != null ? fmtTime(x.t) : pc(x.r)) + '</em></div>').join('');
 }
 // ask the community for the best learned driver on this stage and its policy
 NET.ai = async function (stage) {
   const d = await NET.api2('/api/rally-rl/play?stage=' + encodeURIComponent(stage));
   if (!d.model) throw new Error('No AI has learned this stage yet');
-  const pol = await NET.api2('/api/rally-rl/policy/' + encodeURIComponent(d.run) + '?which=' + d.which);
-  return { policy: pol, name: 'AI ' + d.run, run: d.run, car: d.car, t: d.t };
+  const which = d.mode === 'race' ? d.field : [d.which], got = {};
+  for (const w of new Set(which)) got[w] = await NET.api2('/api/rally-rl/policy/' + encodeURIComponent(d.run) + '?which=' + w);
+  const label = (w) => w === 'best' ? 'AI' : 'AI ' + (+w.slice(5) >= 1e6 ? (+w.slice(5) / 1e6).toFixed(1) + 'M' : Math.round(+w.slice(5) / 1e3) + 'k');
+  const seen = {}, names = which.map((w) => { const b = label(w); seen[b] = (seen[b] || 0) + 1; return seen[b] > 1 ? b + ' ' + seen[b] : b; });
+  return { policies: which.map((w) => got[w]), names, run: d.run, car: d.car, t: d.t, mode: d.mode };
 };
 NET.api2 = async function (url, body) {
   const r = await fetch(url, { method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -4868,7 +4915,7 @@ function stepGame(dt) {
     if (G.net) netHoldCount(run);
     stepRun(run, inp, G.net ? FXN : G.run2 ? FXD : FX);
     if (G.net) netCollide(run.car);
-    if (G.ai) { aiStep(); aiCollide(run.car); }
+    if (G.ai) { aiStep(); aiCollide(); }
     if (G.run2) duelStep();
     if (G.attract && run.state === 'done' && run.doneT > 2.5) { G.run = makeRun(G.W, run.car.spec.id, 0); debris.length = 0; return; }
   }

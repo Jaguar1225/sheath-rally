@@ -28,7 +28,7 @@ function loadGame(file) {
   const BOOT = "if (!location.hash.startsWith('#gallery')) boot();";
   if (!src.includes(BOOT)) throw new Error('index.html changed: boot line not found');
   src = src.replace(BOOT, '');
-  src += '\n;globalThis.__game = { G, STAGES, STAGE_BY_ID, CARS, CAR_BY_ID, DT, STEP, buildWorld, makeRun, stepRun, botDrive, resetCar, trackPoint, angDiff, clamp, PARS, rlObserve, rlForward, rlAct, RL_OBS_N, RL_REPEAT, RL_AHEAD };';
+  src += '\n;globalThis.__game = { G, STAGES, STAGE_BY_ID, CARS, CAR_BY_ID, DT, STEP, buildWorld, makeRun, stepRun, botDrive, resetCar, trackPoint, angDiff, clamp, PARS, rlObserve, rlForward, rlAct, rlCollide, rlGrid, RL_OBS_N, RL_RACE_N, RL_REPEAT, RL_AHEAD };';
   const S = stub();
   const ctx = {
     console, Math, Date, JSON, Map, Set, WeakMap, Float32Array, Float64Array, Int32Array, Uint8Array, Uint16Array, Int16Array, Uint32Array, Uint8ClampedArray, Int8Array, ArrayBuffer, DataView,

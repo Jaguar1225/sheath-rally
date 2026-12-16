@@ -4,6 +4,13 @@
     python train.py --name all-a --stages all --steps 30000000 --envs 32 --workers 8 --eval-stages fi1,ke1,ma1
     python train.py --name fi1-a --resume            # carry on from the last checkpoint, same settings
 
+Racing (8 cars on the stage at once, growing against each other):
+    python train.py --name race-fi1 --stages fi1 --race --cars 8 --learners 4 --envs 16 --seed-pool fi1-a
+  `learners` seats of each race are driven by the policy being trained, the rest by rivals: snapshots of this run taken at
+  every evaluation (the league pool, newest picked most) and the rule bot (--bot-share). --seed-pool puts other runs'
+  best policies in the pool from the start. Each evaluation then also runs one full race (policy + 7 rivals) and keeps
+  all eight lines for the replay.
+
 Everything goes to rl/runs/<name>/ (see runlog.py). Create the file STOP there to stop after saving.
 Each evaluation drives every evaluation stage once from the start line, deterministically, and compares the time with the
 rule-based bot's best (baseline.json). ratio < 1 means faster than the bot.
@@ -63,6 +70,31 @@ def export_policy(model: PPO, norm: VecNormalize) -> dict:
             "var": np.round(rms.var, 5).tolist(), "clip": float(norm.clip_obs), "layers": layers}
 
 
+def init_from(model: PPO, norm: VecNormalize, src: str, log) -> None:
+    """Start from another run's weights. A solo driver (50 inputs) can seed a racing one (67): the extra rival inputs
+    start with zero weight, so at first it drives exactly like the solo driver and learns what the rivals mean."""
+    d = RUNS / src
+    old = PPO.load(d / "model.zip", device="cpu")
+    sd_new, sd_old = model.policy.state_dict(), old.policy.state_dict()
+    copied = 0
+    for k, v in sd_old.items():
+        if k not in sd_new:
+            continue
+        t = sd_new[k]
+        if t.shape == v.shape:
+            sd_new[k] = v.clone(); copied += 1
+        elif t.dim() == 2 and v.dim() == 2 and t.shape[0] == v.shape[0] and t.shape[1] > v.shape[1]:
+            nv = torch.zeros_like(t); nv[:, :v.shape[1]] = v; sd_new[k] = nv; copied += 1
+    model.policy.load_state_dict(sd_new)
+    import pickle
+    with open(d / "vecnorm.pkl", "rb") as f:
+        on = pickle.load(f)
+    m = on.obs_rms.mean.shape[0]
+    norm.obs_rms.mean[:m] = on.obs_rms.mean; norm.obs_rms.var[:m] = on.obs_rms.var; norm.obs_rms.count = on.obs_rms.count
+    norm.ret_rms = on.ret_rms
+    log(f"init from {src}: {copied} tensors copied ({m} of {norm.obs_rms.mean.shape[0]} inputs known)")
+
+
 def baseline_for(stages: list[str], car: str) -> dict:
     """Rule bot's time per stage (skill 1.1, its best setting). Cached in baseline.json per car."""
     data = json.loads(BASELINE.read_text()) if BASELINE.is_file() else {}
@@ -80,14 +112,31 @@ def baseline_for(stages: list[str], car: str) -> dict:
 
 
 class Watch(BaseCallback):
-    def __init__(self, run: RunLog, a, norm: VecNormalize, base: dict):
+    def __init__(self, run: RunLog, a, norm: VecNormalize, base: dict, venv=None):
         super().__init__()
-        self.run, self.a, self.norm, self.base = run, a, norm, base
+        self.run, self.a, self.norm, self.base, self.venv = run, a, norm, base, venv
         self.t0 = time.time()
         self.next_eval = 0
         self.ev = Worker()
         self.eps: list[dict] = []
         self.best = (run.meta.get("best") or {}).get("ratio")
+        self.pool: list[dict] = []
+        if a.race:
+            pd = run.dir / "pool"
+            pd.mkdir(exist_ok=True)
+            for name in a.seed_pool:
+                f = RUNS / name / "best.json"
+                if f.is_file():
+                    pol = json.loads(f.read_text())
+                    pol["id"] = f"{name}@best"
+                    self.pool.append(pol)
+                else:
+                    run.log(f"seed pool: {name} has no best.json, skipped")
+            for f in sorted(pd.glob("*.json"), key=lambda p: int(p.stem))[-a.pool_size:]:     # resumed: the snapshots so far
+                pol = json.loads(f.read_text())
+                pol["id"] = f"{a.name}@{f.stem}"
+                self.pool.append(pol)
+            run.log(f"league pool: {[p['id'] for p in self.pool] or 'empty (rule bots only)'}")
         (run.dir / "tracks").mkdir(exist_ok=True)
         for st in a.eval_stages:            # road outlines for the replays on the community screen
             f = run.dir / "tracks" / f"{st}.json"
@@ -120,6 +169,11 @@ class Watch(BaseCallback):
                "finish_rate": round(sum(e["why"] == "finish" for e in full) / len(full), 3) if full else None,
                "finish_t": round(float(np.mean([e["t"] for e in full if e["t"]])), 2) if any(e["t"] for e in full) else None,
                "hits": round(float(np.mean([e["hits"] for e in eps])), 2) if eps else None}
+        if self.a.race and eps:
+            pl = [e["place"] for e in eps if e.get("place")]
+            if pl:
+                rec["place"] = round(float(np.mean(pl)), 3)
+                rec["wins"] = round(sum(p == 1 for p in pl) / len(pl), 3)
         for k in ("train/entropy_loss", "train/value_loss", "train/approx_kl", "train/clip_fraction", "train/explained_variance", "train/std"):
             v = self.logger.name_to_value.get(k)
             if v is not None:
@@ -148,8 +202,26 @@ class Watch(BaseCallback):
                       "ratio": None if ratio is None else round(ratio, 4)}
             ratios.append(ratio if ratio is not None else 1 + (2 - r.get("prog", 0)))   # unfinished counts as worse than any finish
         mean = round(float(np.mean(ratios)), 4)
-        self.run.line("evals.jsonl", {"steps": steps, "seconds": round(time.time() - self.t0, 1), "ratio": mean, "stages": res})
+        rec = {"steps": steps, "seconds": round(time.time() - self.t0, 1), "ratio": mean, "stages": res}
+        if self.a.race:
+            race = {}
+            for s in self.a.eval_stages:
+                r = self.ev.call({"cmd": "evalrace", "stage": s, "policy": pol, "pool": self.pool, "car": self.a.car})
+                (d / "traces" / f"race-{steps}-{s}.json").write_text(json.dumps({"stage": s, "steps": steps, "field": r["field"]}))
+                race[s] = {"place": r["place"], "t": r["t"], "field": [{"who": f["who"], "place": f["place"], "t": f["t"], "me": f["me"]} for f in r["field"]]}
+            rec["race"] = race
+            rec["place"] = round(float(np.mean([v["place"] for v in race.values()])), 3)
+            # this version joins the league for the races that follow
+            snap = dict(pol, id=f"{self.a.name}@{steps}")
+            (d / "pool" / f"{steps}.json").write_text(json.dumps(pol))
+            self.pool = (self.pool + [snap])[-self.a.pool_size:]
+            for f in sorted((d / "pool").glob("*.json"), key=lambda p: int(p.stem))[:-self.a.pool_size]:
+                f.unlink()
+            self.venv.set_pool(self.pool)
+        self.run.line("evals.jsonl", rec)
         msg = " ".join(f"{s}:{v['t'] if v['t'] else 'DNF ' + str(round(v['prog'] * 100)) + '%'}" for s, v in res.items())
+        if self.a.race:
+            msg += "  race: " + " ".join(f"{s} P{v['place']}" for s, v in rec["race"].items())
         self.run.log(f"eval @{steps:,}: ratio {mean:.3f}  {msg}")
         if self.best is None or mean < self.best:
             self.best = mean
@@ -182,6 +254,13 @@ def main() -> None:
     ap.add_argument("--eval-every", type=int, default=200_000)
     ap.add_argument("--max-minutes", type=float, default=0)
     ap.add_argument("--threads", type=int, default=1, help="torch threads (leave the cores to the workers)")
+    ap.add_argument("--race", action="store_true", help="8 cars on the stage at once (league self-play)")
+    ap.add_argument("--cars", type=int, default=8)
+    ap.add_argument("--learners", type=int, default=4, help="seats per race driven by the policy being trained")
+    ap.add_argument("--bot-share", type=float, default=0.3, help="share of rival seats given to the rule bot")
+    ap.add_argument("--pool-size", type=int, default=8)
+    ap.add_argument("--seed-pool", default="", help="comma list of other runs whose best policy starts in the pool")
+    ap.add_argument("--init-from", default="", help="start from another run's weights (a solo run can seed a race run)")
     ap.add_argument("--resume", action="store_true")
     a = ap.parse_args()
 
@@ -195,6 +274,9 @@ def main() -> None:
                 setattr(a, k, v)
     elif (d / "run.json").is_file():
         raise SystemExit(f"run {a.name} exists (use --resume or another name)")
+    a.seed_pool = [x for x in a.seed_pool.split(",") if x] if isinstance(a.seed_pool, str) else (a.seed_pool or [])
+    if a.race and not 2 <= a.cars <= 8 or a.learners > a.cars:
+        raise SystemExit("--cars 2..8 and --learners <= --cars")
     a.stages = stages_arg(a.stages) if isinstance(a.stages, str) else a.stages
     a.eval_stages = (stages_arg(a.eval_stages) if isinstance(a.eval_stages, str) and a.eval_stages else a.eval_stages) or a.stages[:6]
     torch.set_num_threads(a.threads)
@@ -205,7 +287,8 @@ def main() -> None:
     run.save()
     run.log(f"start {'(resume) ' if a.resume else ''}{a.name}: stages {','.join(a.stages)}  envs {a.envs} x workers {a.workers}  bot {base}")
 
-    venv = RallyVecEnv(a.envs, a.workers, a.stages, a.car, seed=zlib.crc32(a.name.encode()) % 9999, random_start=a.random_start)
+    venv = RallyVecEnv(a.envs, a.workers, a.stages, a.car, seed=zlib.crc32(a.name.encode()) % 9999, random_start=a.random_start,
+                       race={"cars": a.cars, "learners": a.learners, "bot_share": a.bot_share} if a.race else None)
     status = "failed"
     try:
         if a.resume and (d / "model.zip").is_file():
@@ -217,7 +300,11 @@ def main() -> None:
             model = PPO("MlpPolicy", norm, learning_rate=a.lr, n_steps=a.n_steps, batch_size=a.batch, n_epochs=a.epochs,
                         gamma=a.gamma, gae_lambda=0.95, ent_coef=a.ent, clip_range=0.2, device="cpu", verbose=0,
                         policy_kwargs={"net_arch": {"pi": net, "vf": net}, "activation_fn": torch.nn.Tanh, "log_std_init": -0.5})
-        cb = Watch(run, a, norm, base)
+            if a.init_from:
+                init_from(model, norm, a.init_from, run.log)
+        cb = Watch(run, a, norm, base, venv)
+        if a.race:
+            venv.set_pool(cb.pool)
         try:
             model.learn(total_timesteps=a.steps, callback=cb, reset_num_timesteps=not a.resume)
             cb.evaluate(int(model.num_timesteps))
