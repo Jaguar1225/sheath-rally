@@ -52,7 +52,12 @@ else
   log "race skipped: solo did not finish well (see runs-$SOLO.out)"
 fi
 
-# 3. power off
+# 3. pack what the community screen and the game need (no checkpoints): copy this one file to the community server
+PACK="rally-runs-$(date +%Y%m%d-%H%M).tgz"
+tar czf "$PACK" --exclude='*.zip' --exclude='*.pkl' --exclude='stdout.log' baseline.json $( [ -d "runs/$SOLO" ] && echo "runs/$SOLO" ) $( [ -d "runs/$RACE" ] && echo "runs/$RACE" ) \
+  && log "packed: $PACK ($(du -h "$PACK" | cut -f1)) -> on the community server: tar xzf $PACK -C <sheath-rally/rl>"
+
+# 4. power off
 if [ "$SHUTDOWN" = 1 ]; then
   log "shutting down in 5 minutes (cancel: sudo shutdown -c)"
   sync
