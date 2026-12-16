@@ -79,7 +79,10 @@ def init_from(model: PPO, norm: VecNormalize, src: str, log) -> None:
     """Start from another run's weights. A solo driver (50 inputs) can seed a racing one (67): the extra rival inputs
     start with zero weight, so at first it drives exactly like the solo driver and learns what the rivals mean."""
     d = RUNS / src
-    old = PPO.load(d / "model.zip", device="cpu")
+    ck = d / "model.zip" if (d / "model.zip").is_file() else d / "best_model.zip"     # a run cut off has only its best
+    if not ck.is_file():
+        raise SystemExit(f"--init-from {src}: no checkpoint (model.zip or best_model.zip)")
+    old = PPO.load(ck, device="cpu")
     sd_new, sd_old = model.policy.state_dict(), old.policy.state_dict()
     copied = 0
     for k, v in sd_old.items():
@@ -88,10 +91,18 @@ def init_from(model: PPO, norm: VecNormalize, src: str, log) -> None:
         t = sd_new[k]
         if t.shape == v.shape:
             sd_new[k] = v.clone(); copied += 1
-        elif t.dim() == 2 and v.dim() == 2 and t.shape[0] == v.shape[0] and t.shape[1] > v.shape[1]:
-            nv = torch.zeros_like(t); nv[:, :v.shape[1]] = v; sd_new[k] = nv; copied += 1
+        elif t.dim() == v.dim() and all(a >= b for a, b in zip(t.shape, v.shape)):
+            # more inputs (new observations, zero weight) and/or more outputs (new actions: start at the new
+            # model's own initial values, so a circuit driver first behaves like its source and never boxes)
+            nv = t.clone() if (k.endswith("log_std") or t.dim() == 1) else torch.zeros_like(t)
+            if t.dim() == 2 and t.shape[0] > v.shape[0]:
+                nv[v.shape[0]:] = t[v.shape[0]:] * 0.1
+            nv[tuple(slice(0, n) for n in v.shape)] = v; sd_new[k] = nv; copied += 1
     model.policy.load_state_dict(sd_new)
     import pickle
+    if not (d / "vecnorm.pkl").is_file():
+        log(f"init from {src}: {copied} tensors copied, no input statistics (vecnorm.pkl) — they start fresh")
+        return
     with open(d / "vecnorm.pkl", "rb") as f:
         on = pickle.load(f)
     m = on.obs_rms.mean.shape[0]
@@ -104,16 +115,18 @@ def baseline_for(stages: list[str], car: str) -> dict:
     """Rule bot's time per stage (skill 1.1, its best setting). Cached in baseline.json per car."""
     data = json.loads(BASELINE.read_text()) if BASELINE.is_file() else {}
     have = data.setdefault(car, {})
-    missing = [s for s in stages if s not in have]
+    # circuits are measured in the evaluation weather (seed 5) with the bot's pit strategy: kept under their own name
+    key = lambda s: s + "@wx5" if s in CIRCUITS else s
+    missing = [s for s in stages if key(s) not in have]
     if missing:
         w = Worker()
         try:
             for s in missing:
-                have[s] = w.call({"cmd": "bot", "stage": s, "car": car, "skill": 1.1})["t"]
+                have[key(s)] = w.call({"cmd": "bot", "stage": s, "car": car, "skill": 1.1})["t"]
         finally:
             w.close()
         BASELINE.write_text(json.dumps(data, indent=1))
-    return {s: have[s] for s in stages}
+    return {s: have[key(s)] for s in stages}
 
 
 class Watch(BaseCallback):
@@ -174,6 +187,8 @@ class Watch(BaseCallback):
                "finish_rate": round(sum(e["why"] == "finish" for e in full) / len(full), 3) if full else None,
                "finish_t": round(float(np.mean([e["t"] for e in full if e["t"]])), 2) if any(e["t"] for e in full) else None,
                "hits": round(float(np.mean([e["hits"] for e in eps])), 2) if eps else None}
+        if eps and any("pits" in e for e in eps):
+            rec["pits"] = round(float(np.mean([e.get("pits", 0) for e in eps])), 3)
         if self.a.race and eps:
             pl = [e["place"] for e in eps if e.get("place")]
             if pl:
@@ -203,7 +218,7 @@ class Watch(BaseCallback):
             (d / "traces" / f"{steps}-{s}.json").write_text(json.dumps({"stage": s, "steps": steps, "t": r.get("t"), "xy": tr}))
             b = self.base.get(s)
             ratio = r["t"] / b if r.get("t") and b else None
-            res[s] = {"t": r.get("t"), "hits": r.get("hits"), "prog": round(r.get("prog", 0), 4), "why": r.get("why"), "bot": b,
+            res[s] = {"t": r.get("t"), "hits": r.get("hits"), "prog": round(r.get("prog", 0), 4), "why": r.get("why"), "bot": b, "pits": r.get("pits"),
                       "ratio": None if ratio is None else round(ratio, 4)}
             ratios.append(ratio if ratio is not None else 1 + (2 - r.get("prog", 0)))   # unfinished counts as worse than any finish
         mean = round(float(np.mean(ratios)), 4)
@@ -283,6 +298,12 @@ def main() -> None:
     if a.race and not 2 <= a.cars <= 8 or a.learners > a.cars:
         raise SystemExit("--cars 2..8 and --learners <= --cars")
     a.stages = stages_arg(a.stages) if isinstance(a.stages, str) else a.stages
+    if any(x in CIRCUITS for x in a.stages):
+        # circuits run in the race environment (weather, tyres, pit calls); alone it is a race of one
+        if not a.race:
+            a.race, a.cars, a.learners = True, 1, 1
+        if a.gamma == 0.995:
+            a.gamma = 0.998          # a pit stop pays off laps later: look further ahead
     a.eval_stages = (stages_arg(a.eval_stages) if isinstance(a.eval_stages, str) and a.eval_stages else a.eval_stages) or a.stages[:6]
     torch.set_num_threads(a.threads)
 

@@ -25,7 +25,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       races = [];
       for (let i = 0; i < m.races; i++) races.push(new RaceEnv(g, { car: m.car, stages: m.stages, seed: (m.seed || 1) * 1000 + i, cars: m.cars, learners: m.learners, randomStart: m.randomStart, botShare: m.botShare }));
       for (const st of m.stages) g.world(st);    // build every map now, not in the middle of training (see below)
-      out({ obs_n: g.RL_RACE_N, slots: m.races * m.learners });
+      out({ obs_n: races[0].obsN, act_n: races[0].circ ? 6 : 4, slots: m.races * m.learners });
     } else if (m.cmd === 'pool') {
       for (const r of races || []) r.setPool(m.pool);
       out({ ok: true, n: (m.pool || []).length });
@@ -77,7 +77,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
 function evalRun(stage, policy, car, wantTrace) {
   if (policy.obs_n > g.RL_OBS_N) {           // a racing policy driving alone: a race of one (no rivals in view)
     const r = evalRace(stage, policy, [], car, 1), f = r.field[0];
-    return { why: f.t ? 'finish' : 'timeout', full: true, stage, t: f.t, hits: f.hits, prog: f.prog, steps: 0, trace: f.xy };
+    return { why: f.t ? 'finish' : 'timeout', full: true, stage, t: f.t, hits: f.hits, prog: f.prog, pits: f.pits, steps: 0, trace: f.xy };
   }
   const e = new RallyEnv(g, { car: car || 'kestrel', stages: [stage], randomStart: 0 });
   let o = e.reset(true, stage), info = null, n = 0;
@@ -90,8 +90,9 @@ function evalRun(stage, policy, car, wantTrace) {
   return Object.assign({ steps: n }, info, wantTrace ? { trace } : {});
 }
 // one full race: the policy in a random seat, the other seven from the pool (or the rule bot); traces for all eight
+// circuits are evaluated in the same weather every time (seed 5: rain arriving mid-race), so strategies compare
 function evalRace(stage, policy, pool, car, cars) {
-  const e = new RaceEnv(g, { car: car || 'kestrel', stages: [stage], cars: cars || 8, learners: 1, randomStart: 0, botShare: pool && pool.length ? 0.25 : 1, seed: 7 });
+  const e = new RaceEnv(g, { car: car || 'kestrel', stages: [stage], cars: cars || 8, learners: 1, randomStart: 0, botShare: pool && pool.length ? 0.25 : 1, seed: 7, wxSeed: 5 });
   e.setPool(pool || []);
   let o = e.reset(true, stage)[0], s = null, n = 0;
   const traces = e.runs.map(() => []);
@@ -102,14 +103,16 @@ function evalRace(stage, policy, pool, car, cars) {
   const field = e.runs.map((r, i) => {
     const me = r === e.learnerRuns[0], rv = e.rivals.find((x) => x.run === r);
     const tr = e.W.track, prog = Math.max(0, Math.min(1, (r.car.fi - tr.startI) / (tr.finishI - tr.startI)));
-    return { who: me ? 'policy' : rv.who.kind === 'bot' ? 'bot ' + rv.who.skill.toFixed(2) : String(rv.who.id), me, place: e.place(r), t: r.state === 'done' ? r.finishT : null, hits: r.hits, prog, xy: traces[i] };
+    return { who: me ? 'policy' : rv.who.kind === 'bot' ? 'bot ' + rv.who.skill.toFixed(2) : String(rv.who.id), me, place: e.place(r), t: r.state === 'done' ? r.finishT : null, hits: r.hits, prog, pits: r.pits || 0, xy: traces[i] };
   });
   const me = field.find((f) => f.me);
   return { stage, place: me.place, t: me.t, field };
 }
 function botRun(stage, car, skill) {
-  const W = g.buildWorld(g.STAGE_BY_ID[stage]), run = g.makeRun(W, car || 'kestrel', 0);
+  const W = g.freshWorld(stage), run = g.makeRun(W, car || 'kestrel', 0);
+  // circuits: the evaluation weather (seed 5) and the rule bot's own pit strategy, so the baseline is a fair rival
+  if (W.track.circuit) { run.wx = g.makeWeather(5); run.garage = 0; run.tyre = run.tyreNext = g.bestTyreFor(run); }
   run.count = 0; const inp = { steer: 0, thr: 0, brk: 0, hb: false, boost: false }; let n = 0, stuck = 0;
-  while (run.state !== 'done' && n < 120 * 400) { g.botDrive(run, skill || 1.1, inp); g.stepRun(run, inp, null); n++; if (run.state === 'run' && run.car.speed < 4) { if (++stuck > 360) { g.resetCar(run, 0); stuck = 0; } } else stuck = 0; }
+  while (run.state !== 'done' && n < 120 * 900) { g.botDrive(run, skill || 1.1, inp); if (run.wx && n % 4 === 0) g.botStrategy(run); g.stepRun(run, inp, null); n++; if (run.state === 'run' && run.car.speed < 4 && !run.boxCall && !(run.pitT > 0)) { if (++stuck > 360) { g.resetCar(run, 0); stuck = 0; } } else stuck = 0; }
   return { stage, t: run.state === 'done' ? run.finishT : null, hits: run.hits };
 }

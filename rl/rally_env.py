@@ -65,9 +65,10 @@ class RallyVecEnv(VecEnv):
                         "botShare": race.get("bot_share", 0.3), "car": car, "stages": list(stages), "seed": seed * 100 + i, "randomStart": random_start})
             else:
                 w.send({"cmd": "init", "n": n, "car": car, "stages": list(stages), "seed": seed * 100 + i, "randomStart": random_start})
-        obs_n = [w.recv()["obs_n"] for w in self.ws][0]
+        first = [w.recv() for w in self.ws][0]
+        obs_n, act_n = first["obs_n"], first.get("act_n", 4)       # circuits: 80 inputs, 6 outputs (box, tyre)
         obs_space = spaces.Box(-np.inf, np.inf, (obs_n,), np.float32)
-        act_space = spaces.Box(-1.0, 1.0, (4,), np.float32)
+        act_space = spaces.Box(-1.0, 1.0, (act_n,), np.float32)
         super().__init__(n_envs, obs_space, act_space)
         self._actions = None
         self._ret = np.zeros(n_envs); self._len = np.zeros(n_envs, dtype=int)

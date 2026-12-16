@@ -28,7 +28,7 @@ function loadGame(file) {
   const BOOT = "if (!location.hash.startsWith('#gallery')) boot();";
   if (!src.includes(BOOT)) throw new Error('index.html changed: boot line not found');
   src = src.replace(BOOT, '');
-  src += '\n;globalThis.__game = { buildTrack: (...a) => buildTrack(...a), G, STAGES, STAGE_BY_ID, CARS, CAR_BY_ID, DT, STEP, buildWorld, makeRun, stepRun, botDrive, resetCar, trackPoint, angDiff, clamp, PARS, rlObserve, rlForward, rlAct, rlCollide, rlGrid, RL_OBS_N, RL_RACE_N, RL_REPEAT, RL_AHEAD, OB_GONE, pitX: (...a) => pitX(...a), inPitLane: (...a) => inPitLane(...a), surfaceAt: (...a) => surfaceAt(...a), PIT };';
+  src += '\n;globalThis.__game = { buildTrack: (...a) => buildTrack(...a), G, STAGES, STAGE_BY_ID, CARS, CAR_BY_ID, DT, STEP, buildWorld, makeRun, stepRun, botDrive, resetCar, trackPoint, angDiff, clamp, PARS, rlObserve, rlForward, rlAct, rlCollide, rlGrid, RL_OBS_N, RL_RACE_N, RL_REPEAT, RL_AHEAD, OB_GONE, pitX: (...a) => pitX(...a), makeWeather: (...a) => makeWeather(...a), wxAt: (...a) => wxAt(...a), rlPitAct: (...a) => rlPitAct(...a), botStrategy: (...a) => botStrategy(...a), pitCall: (...a) => pitCall(...a), tyreWetGrip: (...a) => tyreWetGrip(...a), bestTyreFor: (...a) => bestTyreFor(...a), tyreGrip: (...a) => tyreGrip(...a), RL_CIRC_N, TYRE_CIRCUIT, TYRES, inPitLane: (...a) => inPitLane(...a), surfaceAt: (...a) => surfaceAt(...a), PIT };';
   const S = stub();
   const ctx = {
     console, Math, Date, JSON, Map, Set, WeakMap, Float32Array, Float64Array, Int32Array, Uint8Array, Uint16Array, Int16Array, Uint32Array, Uint8ClampedArray, Int8Array, ArrayBuffer, DataView,
