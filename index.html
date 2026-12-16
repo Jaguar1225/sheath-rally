@@ -198,6 +198,15 @@ input[type=range]{width:150px;accent-color:var(--hot);height:32px}
 /* split-screen duel */
 #hud.duel #h-tr,#hud.duel #h-notes,#hud.duel #h-map,#hud.duel #h-tyre,#hud.duel #h-surf,#hud.duel #h-delta,#hud.duel #h-gauge,#hud.duel #h-prog,#hud.duel #touch{display:none}
 #h-duel{display:none}
+#h-net{position:absolute;right:12px;top:218px;display:flex;flex-direction:column;gap:2px;pointer-events:none;min-width:170px}
+#h-net div{display:flex;gap:8px;align-items:center;background:rgba(13,15,21,.72);border-radius:3px;padding:3px 8px;font-weight:700;font-size:13px;color:var(--paper)}
+#h-net div.me{background:var(--hot);color:#16110c}
+#h-net b{font-family:var(--disp);font-weight:900;width:14px}#h-net span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:120px}#h-net em{font-style:normal;font-variant-numeric:tabular-nums;font-size:12px;opacity:.85}
+#h-tags{position:absolute;left:0;top:0;pointer-events:none}
+.ntag{position:absolute;left:0;top:0;background:rgba(13,15,21,.7);color:var(--paper);font-weight:700;font-size:12px;padding:1px 6px;border-radius:3px;white-space:nowrap}
+#hud.net #h-delta{display:none}
+.nroom td .note{font-size:12px;color:var(--mute);font-weight:600}
+.nstage{display:flex;gap:12px;align-items:center;padding:10px}
 #hud.duel #h-duel{display:flex;position:absolute;left:0;right:0;bottom:calc(var(--sb) + 12px);justify-content:space-around;pointer-events:none}
 #h-duel .dp{background:rgba(13,15,21,.78);border-radius:4px;padding:6px 12px;font-family:var(--disp);font-weight:800;font-size:20px;color:var(--paper);display:flex;gap:12px;align-items:center}
 #h-duel .dp b{font-size:30px;font-variant-numeric:tabular-nums}
@@ -256,6 +265,7 @@ input[type=range]{width:150px;accent-color:var(--hot);height:32px}
     <div id="h-count" hidden></div>
     <div id="h-wrong" hidden>Wrong way</div>
     <div id="h-surf" class="pix" hidden></div>
+    <div id="h-tags"></div><div id="h-net"></div>
     <div id="h-duel"><div class="dp" id="dp0"></div><div class="dp" id="dp1"></div></div>
     <div id="h-gauge" class="hbox"><div class="pix gl"><span>Boost</span><span>X</span></div><div class="gbar"><i id="h-gfill"></i></div><div class="gslots"><b id="h-b0"></b><b id="h-b1"></b></div></div>
     <button id="h-tyre" class="hbox" aria-label="Change tyre choice"><span class="tc" id="h-tc">M</span><span class="tw"><span class="pix">Tyres · Q</span><span id="h-tw">100%</span><span class="pix" id="h-tn">Next M</span></span></button>
@@ -3459,9 +3469,9 @@ const UI = (() => {
   function show(name, arg) {
     screen = name;
     const ui = $('ui');
-    $('hud').hidden = !(name === '' || name === 'pause');
+    $('hud').hidden = !(name === '' || name === 'pause' || name === 'npause');
     if (name === '') { ui.innerHTML = ''; return; }
-    if (G.W && !G.attract && G.state !== 'loading' && name !== 'pause' && name !== 'results' && !(name === 'settings' && (arg === 'pause' || (!arg && settingsFrom === 'pause')))) toAttract();
+    if (G.W && !G.attract && G.state !== 'loading' && name !== 'pause' && name !== 'npause' && name !== 'results' && !(name === 'settings' && (arg === 'pause' || (!arg && settingsFrom === 'pause')))) toAttract();
     if (toastT > 0.05 && name !== 'pause') toastT = 0.05;
     ui.innerHTML = SCREENS[name](arg);
     if (AFTER[name]) AFTER[name](arg);
@@ -3479,7 +3489,7 @@ const UI = (() => {
       return '<section class="screen clear" id="s-title"><div class="logo"><h1>Sheath</h1><div class="dust"><i></i><i></i><i></i><i></i><span class="plate">RALLY</span></div>' +
         '<p>Seven process zones, twenty-one recipe steps, six plasma sources. Out of the load lock and down onto the wafer.</p></div>' +
         '<div class="tmenu"><button class="btn go" data-a="drive" data-v="' + ns.id + '">' + (drove ? 'Continue' : 'Start rally') + '<small>SS' + (ns.si + 1) + ' ' + ns.name + ' · ' + ns.country.name + '</small></button>' +
-        '<div class="row"><button class="btn sm" data-a="rallies">Rallies</button><button class="btn sm" data-a="garage">Garage</button><button class="btn sm" data-a="settings">Settings</button></div>' +
+        '<div class="row"><button class="btn sm" data-a="rallies">Rallies</button>' + (NET.avail ? '<button class="btn sm" data-a="online">Online</button>' : '') + '<button class="btn sm" data-a="garage">Garage</button><button class="btn sm" data-a="settings">Settings</button></div>' +
         '<div class="tstat"><span><b>' + drove + '</b>/21 stages</span><span><b>' + mc.n + '</b> medals</span><span><b>' + fmtCr(Save.d.credits) + '</b> credits</span>' + (Save.ok ? '' : '<span style="color:var(--bad)">This browser is blocking saves</span>') + '</div></div></section>';
     },
     rallies() {
@@ -3555,6 +3565,39 @@ const UI = (() => {
       const tr = rows.map((r, i) => '<tr class="' + (i === 0 ? 'you' : '') + '"><td>' + (i + 1) + '</td><td>' + r.name + '</td><td class="t">' + (r.t != null ? fmtTime(r.t) : 'DNF') + '</td><td class="g">' + (i && r.t != null && w.t != null ? '+' + (r.t - w.t).toFixed(2) : '') + '</td></tr>').join('');
       return '<section class="screen">' + bar('Duel', 'rally') + '<div class="scroll"><div class="wrap"><div class="plate rtime"><span class="pix">SS' + (st.si + 1) + ' · ' + st.name + '</span><div class="big">' + (w.t != null ? w.name.slice(0, 2) + ' wins' : 'No finish') + '</div></div><div class="panel side"><table class="board"><tbody>' + tr + '</tbody></table></div><div class="acts"><button class="btn go" data-a="duel" data-v="' + st.id + '">Rematch</button><button class="btn" data-a="rally" data-v="' + st.ci + '">Stages</button></div></div></div></section>';
     },
+    online() {
+      const L = NET.lobby || { rooms: [], max: 8 }, E = NET.esc, car = CAR_BY_ID[Save.d.car];
+      const rows = L.rooms.map(r => { const st = STAGE_BY_ID[r.stage];
+        return '<tr><td>' + r.players + '</td><td>' + E(r.name) + '<div class="note">' + (st ? 'SS' + (st.si + 1) + ' ' + st.name + ' · ' + st.country.name : E(r.stage)) + ' · host ' + E(r.host) + '</div></td><td class="t">' +
+          (r.started ? '<span class="note">Racing</span>' : r.players >= r.max ? '<span class="note">Full</span>' : '<button class="btn sm go" data-a="njoin" data-v="' + E(r.id) + '">Join</button>') + '</td></tr>'; }).join('');
+      return '<section class="screen">' + bar('Online', 'title', '<span></span>') + '<div class="scroll"><div class="wrap"><div class="res"><div class="panel side"><h3>Rooms</h3>' +
+        (rows ? '<table class="board nroom"><tbody>' + rows + '</tbody></table>' : '<p class="note">No rooms open. Make one and tell the lab.</p>') + '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:10px"><button class="btn go" data-a="ncreate">Create room<small>Up to ' + L.max + ' drivers on one stage</small></button>' +
+        '<div class="panel side"><h3>Your car</h3><p class="note">' + car.name + '. Change it in the Garage before you join.</p><button class="btn sm" data-a="garage" data-v="title">Garage</button></div>' +
+        '<p class="note" style="padding:0 6px">Everyone starts together on a grid of two. Cars bump each other. Races with two or more drivers go on the community leaderboard; your championship is not touched.</p></div></div></div></div></section>';
+    },
+    room() {
+      const v = NET.view, E = NET.esc, st = STAGE_BY_ID[v.stage], me = v.players.find(p => p.me) || {};
+      const rows = v.players.map(p => { const c = CAR_BY_ID[p.car], pt = c.paints[p.paint] || c.paints[0];
+        return '<tr class="' + (p.me ? 'you' : '') + '"><td>' + (p.slot + 1) + '</td><td><span class="fl"><i style="background:' + cssCol(pt.body) + '"></i><i style="background:' + cssCol(pt.acc) + '"></i></span>' + E(p.user) + '</td><td>' + c.name + '</td><td class="t">' + (p.host ? 'Host' : p.ready ? 'Ready' : '·') + '</td></tr>'; }).join('');
+      const allReady = v.players.every(p => p.ready);
+      const ctl = v.is_host
+        ? '<div class="row"><button class="btn sm" data-a="nstage" data-v="-1">Prev stage</button><button class="btn sm" data-a="nstage" data-v="1">Next stage</button></div><button class="btn go" data-a="nstart"' + (allReady ? '' : ' disabled') + '>Start<small>' + (allReady ? v.players.length + ' driver' + (v.players.length > 1 ? 's' : '') : 'Waiting for everyone to be ready') + '</small></button>'
+        : '<button class="btn go" data-a="nready">' + (me.ready ? 'Not ready' : 'Ready') + '<small>The host starts the race</small></button>';
+      return '<section class="screen">' + bar(E(v.name), 'nleave', '<span></span>') + '<div class="scroll"><div class="wrap"><div class="res"><div style="display:flex;flex-direction:column;gap:10px">' +
+        '<div class="panel nstage"><canvas width="120" height="120" data-mini="' + st.id + '"></canvas><div><span class="pix ss">' + st.country.rally + ' · SS' + (st.si + 1) + ' · ' + kmOf(miniOf(st).len).toFixed(1) + ' km</span><b style="display:block;font-size:20px">' + st.name + '</b><div class="note">' + TOD_NAME[st.tod] + ' · ' + WX_NAME[st.weather] + '</div></div></div>' + ctl + '</div>' +
+        '<div class="panel side"><h3>Drivers ' + v.players.length + ' / 8</h3><table class="board"><tbody>' + rows + '</tbody></table><p class="note">Your car: ' + CAR_BY_ID[me.car || Save.d.car].name + '. Leave and change it in the Garage if you want another.</p></div></div></div></div></section>';
+    },
+    npause() {
+      const st = G.W.stage;
+      return '<section class="screen"><div class="panel dlg"><span class="pix" style="color:var(--hot)">Online · SS' + (st.si + 1) + ' ' + st.name + '</span><h2>The race goes on</h2><p class="note">Online races do not stop.</p><button class="btn go" data-a="nresume">Back to the car</button><button class="btn" data-a="nquit">Leave the race</button></div></section>';
+    },
+    nres(res) {
+      const st = STAGE_BY_ID[NET.stage], E = NET.esc, list = res || [], w = list[0];
+      const rows = list.map(r => '<tr class="' + (r.slot === NET.slot ? 'you' : '') + '"><td>' + (r.place || '–') + '</td><td>' + E(r.user) + '</td><td class="t">' + (r.time != null ? fmtTime(r.time) : 'DNF') + '</td><td class="g">' + (r.place > 1 && w && w.time != null && r.time != null ? '+' + (r.time - w.time).toFixed(2) : '') + '</td></tr>').join('');
+      return '<section class="screen">' + bar('Online race', 'online', '<span></span>') + '<div class="scroll"><div class="wrap"><div class="plate rtime"><span class="pix">SS' + (st.si + 1) + ' · ' + st.name + '</span><div class="big">' + (w && w.time != null ? E(w.user) + ' wins' : 'No finish') + '</div></div>' +
+        '<div class="panel side"><table class="board"><tbody>' + (rows || '<tr><td></td><td>The room closed before the results came in.</td></tr>') + '</tbody></table></div><div class="acts"><button class="btn go" data-a="online">Back to the rooms</button></div></div></div></section>';
+    },
     results(o) {
       const st = G.W.stage, c = st.country, mt = medalTimes(st);
       const medalChip = o.medal ? '<span class="chip ' + ['', 'bronze', 'silver', 'gold'][o.medal] + '">' + MEDAL_NAMES[o.medal] + ' medal</span>' : '<span class="chip">No medal · bronze is ' + fmtTime(mt[0]) + '</span>';
@@ -3575,6 +3618,7 @@ const UI = (() => {
     },
   };
   const AFTER = {
+    room() { document.querySelectorAll('[data-mini]').forEach(cv => drawMini(cv, STAGE_BY_ID[cv.dataset.mini], 12, 3)); },
     rally(ci) { document.querySelectorAll('[data-mini]').forEach(cv => drawMini(cv, STAGE_BY_ID[cv.dataset.mini], 14, 4)); drawCar($('pickcar'), Save.d.car, Save.d.paint[Save.d.car] || 0, 0.5); },
     settings() { const v = $('vol'); v.addEventListener('input', () => { set().vol = +v.value; Audio2.setVol(+v.value); Save.store(); }); },
   };
@@ -3610,6 +3654,15 @@ const UI = (() => {
       case 'drive': Audio2.click(); if (!Save.d.seen.help) show('help', v); else startStage(v); break;
       case 'go': Save.d.seen.help = 1; Save.store(); startStage(v); break;
       case 'duel': Audio2.click(); startStage(v, true); break;
+      case 'online': Audio2.click(); NET.leave(); show('online'); NET.refreshLobby(); break;
+      case 'ncreate': Audio2.click(); NET.create((lastStage || nextStage()).id).catch(e => toast(e.message)); break;
+      case 'njoin': Audio2.click(); NET.join(v).catch(e => { toast(e.message); NET.refreshLobby(); }); break;
+      case 'nready': Audio2.click(); NET.call('ready', { ready: !(NET.view.players.find(p => p.me) || {}).ready }); break;
+      case 'nstage': { Audio2.click(); const i = STAGES.findIndex(s => s.id === NET.view.stage); NET.call('stage', { stage: STAGES[(i + +v + STAGES.length) % STAGES.length].id }); } break;
+      case 'nstart': Audio2.click(); NET.call('start'); break;
+      case 'nleave': Audio2.back(); NET.leave(); show('online'); NET.refreshLobby(); break;
+      case 'nresume': show(''); break;
+      case 'nquit': Audio2.back(); NET.leave(); show('online'); NET.refreshLobby(); break;
       case 'resume': resume(); break;
       case 'pause': if (settingsFrom === 'pause') { show('pause'); } break;
       case 'restart': startStage(G.W.stage.id, !!G.run2); break;
@@ -3628,10 +3681,12 @@ const UI = (() => {
     $('h-reset').hidden = !touchMode;
   }
   function toAttract() {
+    if (NET.racing && !NET.ended) NET.leave();
+    NET.racing = false; netClear(); $('hud').classList.remove('net');
     G.attract = true; G.run2 = null; $('hud').classList.remove('duel'); G.run = makeRun(G.W, 'kestrel', 0); G.ghost = null; G.ghostRec = null; G.state = 'attract'; debris.length = 0; results = null;
     $('hud').hidden = true;
   }
-  function startStage(id, duel) {
+  function startStage(id, duel, net) {
     const st = STAGE_BY_ID[id];
     lastStage = st; results = null;
     show(''); $('hud').hidden = true;
@@ -3647,6 +3702,8 @@ const UI = (() => {
       $('h-ss').textContent = 'SS' + (st.si + 1) + ' ' + st.name;
       $('hud').classList.toggle('duel', !!G.run2);
       if (G.run2) toast('P1 WASD · E   P2 arrows · Enter');
+      $('hud').classList.toggle('net', !!G.net);
+      if (G.net) { NET.loaded(); toast('Waiting for everyone to load'); }
       // split ticks on the progress bar
       const tr = G.W.track, pr = $('h-prog'); pr.querySelectorAll('b').forEach(b => b.remove());
       for (const s of tr.splits) { const b = document.createElement('b'); b.style.left = ((s - tr.startI) / (tr.finishI - tr.startI) * 100) + '%'; pr.appendChild(b); }
@@ -3654,9 +3711,10 @@ const UI = (() => {
       applySettings();
       G.W.bakedAll = true;
     };
-    loadStage(id, Save.d.car, Save.d.paint[Save.d.car] || 0, { ghost: duel ? null : g, duel: !!duel }).then(done);
+    if (net) NET.call('state', {});
+    loadStage(id, net ? net.car : Save.d.car, net ? net.paint : (Save.d.paint[Save.d.car] || 0), { ghost: duel || net ? null : g, duel: !!duel, net: net || null }).then(done);
   }
-  function pause() { if (G.state !== 'race' || G.run.state === 'done') return; G.state = 'paused'; Audio2.silence(); show('pause'); }
+  function pause() { if (G.net && G.state === 'race') { show(screen === 'npause' ? '' : 'npause'); return; } if (G.state !== 'race' || G.run.state === 'done') return; G.state = 'paused'; Audio2.silence(); show('pause'); }
   function resume() { if (G.state !== 'paused') return; show(''); G.state = 'race'; G.last = performance.now(); }
 
   // ----- HUD -----
@@ -3844,11 +3902,12 @@ const UI = (() => {
     bindInput();
     applySettings();
     show('title');
+    NET.probe().then((ok) => { if (ok && screen === 'title') show('title'); });
     Save.initCloud(() => { migrateTracks(); applySettings(); if (screen === 'title') show('title'); else toast('Progress loaded from your account'); });
     const ns = nextStage();
     loadStage(ns.id, 'kestrel', 0, { attract: true, quiet: true }).then(() => { G.W.bakedAll = true; });
   };
-  U.show = show; U.startStage = startStage; U.isTouch = () => touchMode; U.setTouch = (v) => { touchMode = v; applySettings(); };
+  U.show = show; U.screen = () => screen; U.startStage = startStage; U.isTouch = () => touchMode; U.setTouch = (v) => { touchMode = v; applySettings(); };
   return U;
 })();
 
@@ -4413,6 +4472,207 @@ function duelHud() {
   });
 }
 
+// ==== 92_online.js ====
+// Online rally for up to 8 drivers through the NPL community server (npl-agent-core, /api/rally, rally_lobby.py).
+// The server only keeps the room and relays cars: every screen drives its own car and reports where it is 15 times a second,
+// and the others are drawn where their last report puts them, carried forward by their speed and eased in.
+// Only offered when the page is served by the community app (same origin /api/rally answers); on GitHub Pages it stays hidden.
+const NET = {
+  avail: false, cid: (Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/[^a-z0-9]/g, '').slice(0, 24),
+  lobby: null, room: null, view: null, ver: -1, polling: false, racing: false,
+  cars: [], byslot: {}, names: {}, slot: 0, stage: '', myName: '', startLocal: null, bestRtt: 9,
+  sentT: 0, busy: false, finished: false, myTime: null, ended: false, results: null, fails: 0, hudT: 0, lobbyKey: '',
+};
+NET.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+NET.api = async function (path, body) {
+  const url = '/api/rally/' + path + (path.indexOf('?') >= 0 ? '&' : '?') + 'client=' + NET.cid;
+  const post = body !== undefined;
+  const r = await fetch(url, { method: post ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
+    headers: post ? { 'Content-Type': 'application/json' } : {}, body: post ? JSON.stringify(body) : undefined });
+  let d = null; try { d = await r.json(); } catch (e) { /* no body */ }
+  if (!r.ok) { const e = new Error((d && d.detail) || ('Server said ' + r.status)); e.status = r.status; throw e; }
+  return d;
+};
+NET.probe = async function () {
+  if (!/^https?:$/.test(location.protocol)) return false;
+  try { NET.lobby = await NET.api('lobby'); NET.avail = true; } catch (e) { NET.avail = false; }
+  return NET.avail;
+};
+NET.refreshLobby = async function () {
+  try { NET.lobby = await NET.api('lobby'); } catch (e) { return; }
+  const key = JSON.stringify(NET.lobby);
+  if (key !== NET.lobbyKey && UI.screen() === 'online') UI.show('online');
+  NET.lobbyKey = key;
+};
+setInterval(() => { if (NET.avail && hasUI && UI.screen() === 'online' && !document.hidden) NET.refreshLobby(); }, 3000);
+NET.mine = () => ({ car: Save.d.car, paint: Save.d.paint[Save.d.car] || 0 });
+NET.create = async (stage) => NET.enter(await NET.api('rooms', Object.assign({ stage }, NET.mine())));
+NET.join = async (id) => NET.enter(await NET.api('rooms/' + id + '/join', NET.mine()));
+NET.enter = function (v) {
+  NET.room = v.id; NET.view = v; NET.ver = v.version; NET.racing = false; NET.ended = false; NET.results = null;
+  UI.show('room'); NET.pollRoom();
+};
+NET.pollRoom = async function () {
+  if (NET.polling) return;
+  NET.polling = true;
+  const id = NET.room;
+  while (NET.room === id && !NET.racing) {
+    try {
+      const v = await NET.api('rooms/' + id + '?since=' + NET.ver);
+      if (NET.room !== id) break;
+      NET.setView(v);
+    } catch (e) {
+      if (NET.room !== id) break;
+      if (e.status === 404 || e.status === 403) { NET.room = null; UI.toast('The room is gone'); UI.show('online'); break; }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  NET.polling = false;
+};
+NET.setView = function (v) {
+  const changed = v.version !== NET.ver;
+  NET.view = v; NET.ver = v.version;
+  if (v.started && !v.ended && !NET.racing) { NET.beginRace(); return; }
+  if (changed && UI.screen() === 'room') UI.show('room');
+};
+NET.call = function (what, body) {
+  if (!NET.room) return;
+  NET.api('rooms/' + NET.room + '/' + what, body === undefined ? {} : body).then((v) => { if (v && v.players) NET.setView(v); }).catch((e) => UI.toast(e.message));
+};
+NET.leave = function () {
+  if (!NET.room) return;
+  const id = NET.room;
+  NET.room = null; NET.racing = false; NET.view = null;
+  NET.api('rooms/' + id + '/leave', {}).catch(() => { });
+};
+window.addEventListener('pagehide', () => { if (NET.room && navigator.sendBeacon) navigator.sendBeacon('/api/rally/rooms/' + NET.room + '/leave?client=' + NET.cid); });
+NET.beginRace = function () {
+  const v = NET.view, me = v.players.find((p) => p.me);
+  if (!me) return;
+  NET.racing = true; NET.finished = false; NET.myTime = null; NET.ended = false; NET.results = null;
+  NET.startLocal = null; NET.bestRtt = 9; NET.cars.length = 0; NET.byslot = {}; NET.names = {}; NET.fails = 0;
+  NET.slot = v.me; NET.stage = v.stage; NET.myName = me.user;
+  for (const p of v.players) NET.names[p.slot] = p.user;
+  // keep the seat while the stage loads (slow machines can take a while)
+  const ka = setInterval(() => { if (!NET.racing || G.net) { clearInterval(ka); return; } NET.api('rooms/' + v.id + '/state', {}).catch(() => { }); }, 4000);
+  UI.startStage(v.stage, false, { slot: v.me, car: me.car, paint: me.paint });
+};
+NET.loaded = function () { NET.call('loaded'); };
+
+// put the cars on a two-wide grid behind the line, in slot order
+function setupNet(W, slot) {
+  const tr = W.track, P = {}, row = slot >> 1, car = G.run.car;
+  trackPoint(tr, tr.startI - 9 - row * 9, slot & 1 ? 16 : -16, P);
+  car.x = P.x; car.y = P.y; car.a = P.a;
+  G.net = { slot }; G.others = NET.cars;
+}
+const FXN = Object.assign({}, FX, {
+  finish(run) { if (G.attract) return; Audio2.finish(); netFinish(run); },
+});
+function netFinish(run) {
+  NET.finished = true; NET.myTime = run.finishT;
+  if (hasUI) UI.toast('Finished ' + fmtTime(run.finishT));
+  const send = (n) => NET.api('rooms/' + NET.room + '/finish', { time: run.finishT }).catch((e) => { if (n > 0 && e.status !== 400) setTimeout(() => send(n - 1), 800); else if (hasUI) UI.toast(e.message); });
+  send(3);
+}
+// hold the start lights until the server says when everybody goes, then count down to that moment
+function netHoldCount(run) {
+  if (run.state !== 'count') return;
+  run.count = NET.startLocal == null ? 3.6 : clamp(NET.startLocal - performance.now() / 1000, 0.0001, 3.6);
+}
+// the others are solid for our car only: we bounce off them, they hear about it from their own screen
+function netCollide(car) {
+  if (car.air) return;
+  for (const o of NET.cars) {
+    const s = o.s;
+    if (!s || o.left || s.st === 'done' || o.z > 6) continue;
+    const dx = o.x - car.x, dy = o.y - car.y, d = Math.hypot(dx, dy), R = 13;
+    if (d >= R || d < 0.01) continue;
+    const nx = dx / d, ny = dy / d;
+    car.x -= nx * (R - d); car.y -= ny * (R - d);
+    const rv = ((s.vx || 0) - car.vx) * nx + ((s.vy || 0) - car.vy) * ny;
+    if (rv < 0) { const j = -rv * 0.6; car.vx -= nx * j; car.vy -= ny * j; if (-rv > 30) { cam.shake = Math.min(1, cam.shake + 0.2); Audio2.thud(Math.min(1, -rv / 150)); } }
+  }
+}
+async function netSend() {
+  const run = G.run, c = run.car, room = NET.room;
+  if (!room) return;
+  NET.busy = true; NET.sentT = performance.now();
+  const t0 = performance.now();
+  try {
+    const d = await NET.api('rooms/' + room + '/state', { x: c.x, y: c.y, a: c.a, z: c.z, vx: c.vx, vy: c.vy, fi: c.fi, roll: c.roll, pitch: c.pitch, st: run.state });
+    if (NET.room !== room) return;
+    NET.fails = 0;
+    const rtt = (performance.now() - t0) / 1000;
+    if (d.start_in != null && rtt <= NET.bestRtt) { NET.bestRtt = rtt; NET.startLocal = performance.now() / 1000 + d.start_in - rtt / 2; }
+    for (const o of d.others) netCar(o);
+    if (d.ended && !NET.ended) { NET.ended = true; NET.results = d.results; }
+  } catch (e) {
+    if (e.status === 404 || e.status === 403 || ++NET.fails > 60) { NET.ended = true; NET.results = NET.results || null; if (hasUI) UI.toast('Lost the room'); }
+  } finally { NET.busy = false; }
+}
+function netCar(o) {
+  let r = NET.byslot[o.slot];
+  if (!r && o.seq > 0 && !o.left) {
+    r = NET.byslot[o.slot] = { slot: o.slot, user: o.user, x: o.s.x, y: o.s.y, a: o.s.a, z: 0, roll: 0, pitch: 0, squash: 0, sink: 0,
+      model: carModel(o.car, o.paint), s: null, seq: 0, since: 0, left: false, finish: null, tag: null };
+    NET.cars.push(r);
+  }
+  if (!r) return;
+  if (o.seq !== r.seq) { r.seq = o.seq; r.s = o.s; r.since = 0; }
+  r.finish = o.finish;
+  if (o.left && !r.left) { r.left = true; const i = NET.cars.indexOf(r); if (i >= 0) NET.cars.splice(i, 1); if (r.tag) r.tag.remove(); if (hasUI) UI.toast(o.user + ' left'); }
+}
+function netFrame(dt) {
+  const now = performance.now();
+  if (!NET.busy && now - NET.sentT > 66 && !NET.ended) netSend();
+  const k = Math.min(1, dt * 10);
+  for (const o of NET.cars) {
+    const s = o.s; if (!s) continue;
+    o.since += dt;
+    const ext = Math.min(o.since + 0.04, 0.4), tx = s.x + s.vx * ext, ty = s.y + s.vy * ext;
+    if (Math.hypot(tx - o.x, ty - o.y) > 140) { o.x = tx; o.y = ty; o.a = s.a; }
+    else { o.x += (tx - o.x) * k; o.y += (ty - o.y) * k; o.a += angDiff(s.a, o.a) * k; }
+    o.z += (s.z - o.z) * k; o.roll = s.roll; o.pitch = s.pitch;
+  }
+  netTags();
+  NET.hudT -= dt;
+  if (NET.hudT <= 0) { NET.hudT = 0.2; netStandings(); }
+  const run = G.run;
+  if (NET.ended && hasUI && UI.screen() === '' && (run.state !== 'done' || run.doneT > 1.7)) UI.show('nres', NET.results);
+}
+// name plates over the other cars, in page pixels
+function netTags() {
+  const box = document.getElementById('h-tags'); if (!box) return;
+  const dpr = Math.min(3, window.devicePixelRatio || 1), f = V.k / dpr;
+  for (const o of NET.cars) {
+    if (!o.tag) { o.tag = document.createElement('div'); o.tag.className = 'ntag'; o.tag.textContent = o.user; box.appendChild(o.tag); }
+    const x = (scrX(o.x, o.y) - 1) * f, y = (scrY(o.x, o.y) - o.z - 26 - 1) * f;
+    const on = x > -60 && y > -30 && x < V.W * f + 60 && y < V.H * f;
+    o.tag.style.display = on ? '' : 'none';
+    if (on) o.tag.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px) translate(-50%,-100%)';
+  }
+}
+function netStandings() {
+  const e = document.getElementById('h-net'); if (!e) return;
+  const rows = [{ name: NET.myName, me: true, fi: G.run.car.fi, t: NET.finished ? NET.myTime : null }];
+  for (const slot in NET.names) {
+    if (+slot === NET.slot) continue;
+    const o = NET.byslot[slot];
+    if (o && o.left) continue;
+    rows.push({ name: NET.names[slot], fi: o && o.s ? o.s.fi : -1, t: o ? o.finish : null });
+  }
+  rows.sort((p, q) => (p.t == null) - (q.t == null) || (p.t != null ? p.t - q.t : q.fi - p.fi));
+  const tr = G.W.track, prog = (fi) => fi < 0 ? '' : Math.round(clamp((fi - tr.startI) / (tr.finishI - tr.startI), 0, 1) * 100) + '%';
+  e.innerHTML = rows.map((r, i) => '<div class="' + (r.me ? 'me' : '') + '"><b>' + (i + 1) + '</b><span>' + NET.esc(r.name) + '</span><em>' + (r.t != null ? fmtTime(r.t) : prog(r.fi)) + '</em></div>').join('');
+}
+function netClear() {
+  G.net = null; G.others = null;
+  for (const o of NET.cars) if (o.tag) o.tag.remove();
+  const t = document.getElementById('h-tags'); if (t) t.innerHTML = '';
+  const n = document.getElementById('h-net'); if (n) n.innerHTML = '';
+}
+
 function loadStage(stageId, carId, paint, opts) {
   opts = opts || {};
   const token = ++G.loadToken;
@@ -4435,6 +4695,7 @@ function loadStage(stageId, carId, paint, opts) {
         if (G.W && G.W !== W) for (const ch of G.W.chunks.values()) ch.cv.width = 0;
         G.W = W; G.run = makeRun(W, carId, paint, opts.mode); G.run2 = null;
         if (opts.duel) setupDuel(W, carId, paint);
+        if (opts.net) setupNet(W, opts.net.slot); else netClear();
         G.attract = !!opts.attract;
         P.n = 0; debris.length = 0; G.acc = 0;
         initWeather(stage.weather);
@@ -4473,7 +4734,9 @@ function stepGame(dt) {
     car0._px = car0.x; car0._py = car0.y; car0._pa = car0.a;
     if (G.attract || G.auto) botDrive(run, G.auto || 0.8, inp); else if (hasUI) { UI.readInput(inp); softenSteer(run, inp); }
     if (G.attract && run.state === 'count') run.count = Math.min(run.count, 0.5);
-    stepRun(run, inp, G.run2 ? FXD : FX);
+    if (G.net) netHoldCount(run);
+    stepRun(run, inp, G.net ? FXN : G.run2 ? FXD : FX);
+    if (G.net) netCollide(run.car);
     if (G.run2) duelStep();
     if (G.attract && run.state === 'done' && run.doneT > 2.5) { G.run = makeRun(G.W, run.car.spec.id, 0); debris.length = 0; return; }
   }
@@ -4488,6 +4751,7 @@ function stepGame(dt) {
   carEffects(G, dt);
   stepParticles(dt); stepDebris(dt);
   if (G.run2) duelCams(dt); else updateCam(run, dt, false);
+  if (G.net) netFrame(dt);
   Audio2.update(run, dt, G);
 }
 
