@@ -1,0 +1,7 @@
+# Sheath Rally reinforcement learning (python 3.10+, node 18+ on PATH)
+# CPU-only torch is enough: the network is small, the game physics is what takes the time.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.2
+stable-baselines3>=2.3
+gymnasium>=0.29
+numpy

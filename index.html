@@ -1707,6 +1707,33 @@ function buildWorld(stage) {
   return W;
 }
 
+// The road was widened after the scenery rules were written, so big equipment and people can end up on the tarmac.
+// Push anything solid that reaches into the road out past the edge; if the other side of a bend is in the way too, leave it out.
+// The edge furniture (walls, tyre stacks, rails, hoardings, flags) belongs at the edge and is left alone.
+const EDGE_PROP = /^(wall|tyres|rail|hoard|bale|cp_flag|flag|arch)/;
+function clearRoad(W) {
+  const tr = W.track, keep = [], M = 8;
+  const reach = (o) => W.ohx[o] > 0 ? Math.max(W.ohx[o], W.ohy[o]) : W.or[o];
+  const into = (x, y, ext) => { const i = tr.index.nearest(x, y); if (i < 0) return null; const d = Math.sqrt(tr.index.d2); return { i, d, pen: tr.w[i] + M - (d - ext) }; };
+  for (let o = 0; o < W.ox.length; o++) {
+    const m = W.om[o] >= 0 ? W.models[W.om[o]] : null;
+    if (!(W.or[o] > 0) || !m || EDGE_PROP.test(m.name)) { keep.push(o); continue; }
+    const ext = reach(o);
+    let x = W.ox[o], y = W.oy[o], ok = false;
+    for (let k = 0; k < 4; k++) {
+      const h = into(x, y, ext);
+      if (!h || h.pen <= 0) { ok = true; break; }
+      const P = trackPoint(tr, h.i, 0, {});
+      let nx = x - P.x, ny = y - P.y; const l = Math.hypot(nx, ny);
+      if (l < 1) { nx = -Math.sin(P.a); ny = Math.cos(P.a); } else { nx /= l; ny /= l; }
+      x += nx * (h.pen + 1); y += ny * (h.pen + 1);
+    }
+    if (ok) { W.ox[o] = x; W.oy[o] = y; keep.push(o); }
+  }
+  if (keep.length === W.ox.length) return;
+  for (const k of ['ox', 'oy', 'orot', 'om', 'ofl', 'or', 'ohx', 'ohy']) W[k] = keep.map((o) => W[k][o]);
+}
+
 // ----- water -----
 // returns 0 dry, 1 shallow (fords, shores), 2 deep. adTrack: distance from the road centre line (1e9 if far)
 function riverAt(W, x, y) { // -> depth into the river (>0 inside), sets W._rv
@@ -2239,6 +2266,7 @@ function placeScenery(W) {
       }
     }
   }
+  clearRoad(W);
   // freeze into typed arrays + grid
   const n = W.ox.length;
   W.on = n;
@@ -3513,7 +3541,7 @@ const UI = (() => {
         h += '<div class="panel stg"><canvas width="152" height="152" data-mini="' + s.id + '"></canvas><div class="mid"><span class="pix ss">SS' + (si + 1) + ' · ' + kmOf(m.len).toFixed(1) + ' km</span><b>' + s.name + '</b><div class="meta">' + TOD_NAME[s.tod] + ' · ' + WX_NAME[s.weather] + ' · ' + s.blurb + '</div>' +
           '<div class="best num">' + (bs ? medalDot(bs.medal) + fmtTime(bs.t) : '<span style="color:var(--mute)">Not driven</span>') + '</div>' +
           '<div class="tg num"><span>' + medalDot(3) + ' ' + fmtTime(mt[2]) + '</span><span>' + medalDot(2) + ' ' + fmtTime(mt[1]) + '</span><span>' + medalDot(1) + ' ' + fmtTime(mt[0]) + '</span></div></div>' +
-          '<div style="display:flex;flex-direction:column;gap:6px"><button class="btn go sm" data-a="drive" data-v="' + s.id + '">Drive</button><button class="btn sm" data-a="duel" data-v="' + s.id + '">2P duel</button></div></div>';
+          '<div style="display:flex;flex-direction:column;gap:6px"><button class="btn go sm" data-a="drive" data-v="' + s.id + '">Drive</button><button class="btn sm" data-a="duel" data-v="' + s.id + '">2P duel</button>' + (NET.avail ? '<button class="btn sm" data-a="vsai" data-v="' + s.id + '">vs AI</button>' : '') + '</div></div>';
       });
       h += '</div><div style="display:flex;flex-direction:column;gap:10px"><button class="panel carpick" data-a="garage" data-v="rally"><canvas width="64" height="48" id="pickcar"></canvas><div style="text-align:left;flex:1"><b>' + car.name + '</b><span>Change car or paint</span></div>' + ICON_FWD.replace('<svg', '<svg width="18" height="18"') + '</button>' +
         '<div class="panel side"><h3>Classification' + (rb ? (rb.complete ? '' : ' after ' + rb.done + ' of 3 stages') : '') + '</h3>' + (rb ? boardRows(rb.rows, timeCells) : '<p class="note">Seven rivals are waiting. Drive a stage to get on the board.</p>') +
@@ -3654,6 +3682,7 @@ const UI = (() => {
       case 'drive': Audio2.click(); if (!Save.d.seen.help) show('help', v); else startStage(v); break;
       case 'go': Save.d.seen.help = 1; Save.store(); startStage(v); break;
       case 'duel': Audio2.click(); startStage(v, true); break;
+      case 'vsai': Audio2.click(); toast('Fetching the AI driver'); NET.ai(v).then(ai => startStage(v, false, null, ai)).catch(e => toast(e.message)); break;
       case 'online': Audio2.click(); NET.leave(); show('online'); NET.refreshLobby(); break;
       case 'ncreate': Audio2.click(); NET.create((lastStage || nextStage()).id).catch(e => toast(e.message)); break;
       case 'njoin': Audio2.click(); NET.join(v).catch(e => { toast(e.message); NET.refreshLobby(); }); break;
@@ -3665,7 +3694,7 @@ const UI = (() => {
       case 'nquit': Audio2.back(); NET.leave(); show('online'); NET.refreshLobby(); break;
       case 'resume': resume(); break;
       case 'pause': if (settingsFrom === 'pause') { show('pause'); } break;
-      case 'restart': startStage(G.W.stage.id, !!G.run2); break;
+      case 'restart': startStage(G.W.stage.id, !!G.run2, null, G.ai ? { policy: G.ai.pol, name: G.ai.name, run: G.ai.run_name, car: G.ai.run.car.spec.id } : null); break;
       case 'quit': show('rally', G.W.stage.ci); break;
       case 'champ': Audio2.medal(3); show('champ'); break;
     }
@@ -3686,7 +3715,7 @@ const UI = (() => {
     G.attract = true; G.run2 = null; $('hud').classList.remove('duel'); G.run = makeRun(G.W, 'kestrel', 0); G.ghost = null; G.ghostRec = null; G.state = 'attract'; debris.length = 0; results = null;
     $('hud').hidden = true;
   }
-  function startStage(id, duel, net) {
+  function startStage(id, duel, net, ai) {
     const st = STAGE_BY_ID[id];
     lastStage = st; results = null;
     show(''); $('hud').hidden = true;
@@ -3702,7 +3731,8 @@ const UI = (() => {
       $('h-ss').textContent = 'SS' + (st.si + 1) + ' ' + st.name;
       $('hud').classList.toggle('duel', !!G.run2);
       if (G.run2) toast('P1 WASD · E   P2 arrows · Enter');
-      $('hud').classList.toggle('net', !!G.net);
+      $('hud').classList.toggle('net', !!G.net || !!G.ai);
+      if (G.ai) toast('Racing ' + G.ai.name);
       if (G.net) { NET.loaded(); toast('Waiting for everyone to load'); }
       // split ticks on the progress bar
       const tr = G.W.track, pr = $('h-prog'); pr.querySelectorAll('b').forEach(b => b.remove());
@@ -3712,7 +3742,7 @@ const UI = (() => {
       G.W.bakedAll = true;
     };
     if (net) NET.call('state', {});
-    loadStage(id, net ? net.car : Save.d.car, net ? net.paint : (Save.d.paint[Save.d.car] || 0), { ghost: duel || net ? null : g, duel: !!duel, net: net || null }).then(done);
+    loadStage(id, net ? net.car : Save.d.car, net ? net.paint : (Save.d.paint[Save.d.car] || 0), { ghost: duel || net || ai ? null : g, duel: !!duel, net: net || null, ai: ai || null }).then(done);
   }
   function pause() { if (G.net && G.state === 'race') { show(screen === 'npause' ? '' : 'npause'); return; } if (G.state !== 'race' || G.run.state === 'done') return; G.state = 'paused'; Audio2.silence(); show('pause'); }
   function resume() { if (G.state !== 'paused') return; show(''); G.state = 'race'; G.last = performance.now(); }
@@ -3810,7 +3840,7 @@ const UI = (() => {
     else { e.textContent = 'Split ' + (i + 1); e.className = 'neu'; }
     e.hidden = false; deltaT = 3.2;
   };
-  U.finish = (run) => { if (G.attract) return; results = bankRun(run); $('h-notes').innerHTML = ''; noteKey = ''; toast('Finish'); Audio2.call([results.medal === 3 ? 'done_gold' : results.newBest && results.prev != null ? 'done_best' : results.medal === 2 ? 'done_silver' : results.medal === 1 ? 'done_bronze' : 'done_ok']); };
+  U.finish = (run) => { if (G.attract) return; NET.solo(run); results = bankRun(run); $('h-notes').innerHTML = ''; noteKey = ''; toast('Finish'); Audio2.call([results.medal === 3 ? 'done_gold' : results.newBest && results.prev != null ? 'done_best' : results.medal === 2 ? 'done_silver' : results.medal === 1 ? 'done_bronze' : 'done_ok']); };
   function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); toastT = 1.8; }
   U.toast = toast;
   U.readInput2 = (inp) => { inp.steer = (RAW.ArrowRight ? 1 : 0) - (RAW.ArrowLeft ? 1 : 0); inp.thr = RAW.ArrowUp ? 1 : 0; inp.brk = RAW.ArrowDown ? 1 : 0; inp.hb = !!(RAW.ShiftRight || RAW.Slash); inp.boost = !!(RAW.Enter || RAW.Period); };
@@ -4472,6 +4502,48 @@ function duelHud() {
   });
 }
 
+// ==== 93_rl.js ====
+// The learned driver (sheath-rally/rl). Training runs this same code in Node (rl/game.js loads this file), so what the
+// policy saw while learning is exactly what it sees here. Keep rl/env.js's reward next to these if anything changes.
+const RL_AHEAD = [3, 6, 10, 15, 22, 30, 40, 52, 66, 82, 100, 120], RL_OBS_N = 14 + RL_AHEAD.length * 3, RL_REPEAT = 4;
+function rlObserve(run, o) {
+  const c = run.car, tr = run.W.track;
+  o = o || new Float32Array(RL_OBS_N);
+  const ca = Math.cos(c.a), sa = Math.sin(c.a);
+  const vf = c.vx * ca + c.vy * sa, vl = -c.vx * sa + c.vy * ca;
+  const i = clamp(c.fi | 0, 0, tr.n - 2), hw = tr.w[i] || 50;
+  o[0] = vf / 300; o[1] = vl / 300; o[2] = clamp(c.w / 4, -2, 2); o[3] = angDiff(tr.a[i], c.a) / Math.PI;
+  o[4] = clamp(c.d / hw, -3, 3); o[5] = clamp(c.slip / 90, -2, 2); o[6] = c.air ? 1 : 0;
+  o[7] = (run.boostN || 0) / 2; o[8] = run.gauge || 0; o[9] = c.boostT > 0 ? 1 : 0; o[10] = run.wear == null ? 1 : run.wear;
+  o[11] = c.on ? 1 : 0; o[12] = c.steer || 0; o[13] = clamp(c.edge || 0, 0, 2);
+  const P = rlObserve.P || (rlObserve.P = {});
+  let k = 14;
+  for (const ah of RL_AHEAD) {
+    const fi = Math.min(c.fi + ah, tr.n - 1.01);
+    trackPoint(tr, fi, 0, P);
+    const dx = P.x - c.x, dy = P.y - c.y;
+    o[k++] = (dx * ca + dy * sa) / 300; o[k++] = (-dx * sa + dy * ca) / 300; o[k++] = (tr.w[fi | 0] || hw) / 60;
+  }
+  return o;
+}
+// policy exported by rl/train.py: normalise, tanh layers, mean action
+function rlForward(p, obs) {
+  const n = obs.length, x = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const v = (obs[i] - p.mean[i]) / Math.sqrt(p.var[i] + 1e-8); x[i] = v < -p.clip ? -p.clip : v > p.clip ? p.clip : v; }
+  let h = x;
+  for (const L of p.layers) {
+    const o = new Float32Array(L.b.length);
+    for (let j = 0; j < o.length; j++) { let s = L.b[j]; const w = L.w[j]; for (let i = 0; i < h.length; i++) s += w[i] * h[i]; o[j] = L.act === 'tanh' ? Math.tanh(s) : s; }
+    h = o;
+  }
+  return h;
+}
+function rlAct(a, inp) {
+  const ta = clamp(a[1], -1, 1);
+  inp.steer = clamp(a[0], -1, 1); inp.thr = Math.max(0, ta); inp.brk = Math.max(0, -ta); inp.hb = a[2] > 0.5; inp.boost = a[3] > 0.5;
+  return inp;
+}
+
 // ==== 92_online.js ====
 // Online rally for up to 8 drivers through the NPL community server (npl-agent-core, /api/rally, rally_lobby.py).
 // The server only keeps the room and relays cars: every screen drives its own car and reports where it is 15 times a second,
@@ -4667,12 +4739,69 @@ function netStandings() {
   e.innerHTML = rows.map((r, i) => '<div class="' + (r.me ? 'me' : '') + '"><b>' + (i + 1) + '</b><span>' + NET.esc(r.name) + '</span><em>' + (r.t != null ? fmtTime(r.t) : prog(r.fi)) + '</em></div>').join('');
 }
 function netClear() {
-  G.net = null; G.others = null;
+  G.net = null; G.others = null; if (G.ai && G.ai.tag) G.ai.tag.remove(); G.ai = null;
   for (const o of NET.cars) if (o.tag) o.tag.remove();
   const t = document.getElementById('h-tags'); if (t) t.innerHTML = '';
   const n = document.getElementById('h-net'); if (n) n.innerHTML = '';
 }
 
+// ==== 94_ai.js ====
+// Race a learned driver. The policy comes from the community server (rl runs, /api/rally-rl); it drives its own car in this
+// page with the same physics, and our car bounces off it the way it does off online cars.
+function setupAi(W, ai) {
+  const run = makeRun(W, ai.car || 'kestrel', 3), tr = W.track, P = {};
+  for (const [r, off] of [[G.run, -16], [run, 16]]) { trackPoint(tr, tr.startI - 9, off, P); r.car.x = P.x; r.car.y = P.y; r.car.a = P.a; }
+  G.ai = { run, pol: ai.policy, name: ai.name || 'AI', inp: { steer: 0, thr: 0, brk: 0, hb: false, boost: false }, obs: new Float32Array(RL_OBS_N), k: 0, tag: null, user: ai.name || 'AI' };
+  G.ai.car = run.car; G.others = [run.car];
+}
+function aiStep() {
+  const A = G.ai, r = A.run;
+  if (r.state === 'count') r.count = G.run.state === 'count' ? G.run.count : 0;
+  if (A.k++ % RL_REPEAT === 0 && r.state !== 'count') rlAct(rlForward(A.pol, rlObserve(r, A.obs)), A.inp);
+  stepRun(r, A.inp, null);
+  if (r.state === 'done' && !A.doneShown) { A.doneShown = true; if (hasUI) UI.toast(A.name + ' finished ' + fmtTime(r.finishT)); }
+}
+function aiCollide(car) {
+  const o = G.ai.run.car;
+  if (car.air || o.air || G.ai.run.state === 'done') return;
+  const dx = o.x - car.x, dy = o.y - car.y, d = Math.hypot(dx, dy), R = 13;
+  if (d >= R || d < 0.01) return;
+  const nx = dx / d, ny = dy / d; car.x -= nx * (R - d); car.y -= ny * (R - d);
+  const rv = (o.vx - car.vx) * nx + (o.vy - car.vy) * ny;
+  if (rv < 0) { const j = -rv * 0.6; car.vx -= nx * j; car.vy -= ny * j; if (-rv > 30) Audio2.thud(Math.min(1, -rv / 150)); }
+}
+function aiHud() {
+  const A = G.ai; if (!A) return;
+  const box = document.getElementById('h-tags');
+  if (box) {
+    if (!A.tag) { A.tag = document.createElement('div'); A.tag.className = 'ntag'; A.tag.textContent = A.name; box.appendChild(A.tag); }
+    const dpr = Math.min(3, window.devicePixelRatio || 1), f = V.k / dpr, c = A.run.car;
+    A.tag.style.transform = 'translate(' + Math.round((scrX(c.x, c.y) - 1) * f) + 'px,' + Math.round((scrY(c.x, c.y) - c.z - 27) * f) + 'px) translate(-50%,-100%)';
+  }
+  const e = document.getElementById('h-net'); if (!e) return;
+  const me = G.run, r = A.run, tr = G.W.track, pc = (x) => Math.round(clamp((x.car.fi - tr.startI) / (tr.finishI - tr.startI), 0, 1) * 100) + '%';
+  const rows = [{ n: 'You', me: true, t: me.state === 'done' ? me.finishT : null, fi: me.car.fi, s: pc(me) }, { n: A.name, t: r.state === 'done' ? r.finishT : null, fi: r.car.fi, s: pc(r) }];
+  rows.sort((p, q) => (p.t == null) - (q.t == null) || (p.t != null ? p.t - q.t : q.fi - p.fi));
+  e.innerHTML = rows.map((x, i) => '<div class="' + (x.me ? 'me' : '') + '"><b>' + (i + 1) + '</b><span>' + NET.esc(x.n) + '</span><em>' + (x.t != null ? fmtTime(x.t) : x.s) + '</em></div>').join('');
+}
+// ask the community for the best learned driver on this stage and its policy
+NET.ai = async function (stage) {
+  const d = await NET.api2('/api/rally-rl/play?stage=' + encodeURIComponent(stage));
+  if (!d.model) throw new Error('No AI has learned this stage yet');
+  const pol = await NET.api2('/api/rally-rl/policy/' + encodeURIComponent(d.run) + '?which=' + d.which);
+  return { policy: pol, name: 'AI ' + d.run, run: d.run, car: d.car, t: d.t };
+};
+NET.api2 = async function (url, body) {
+  const r = await fetch(url, { method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  let d = null; try { d = await r.json(); } catch (e) { }
+  if (!r.ok) { const e = new Error((d && d.detail) || ('Server said ' + r.status)); e.status = r.status; throw e; }
+  return d;
+};
+// solo finishes go to the community too, so people can be put next to the AI on each stage
+NET.solo = function (run) {
+  if (!NET.avail || G.net || G.run2) return;
+  NET.api2('/api/rally/solo', { stage: G.W.stage.id, time: run.finishT, car: run.car.spec.id, vs: G.ai ? G.ai.run_name || null : null }).catch(() => { });
+};
 function loadStage(stageId, carId, paint, opts) {
   opts = opts || {};
   const token = ++G.loadToken;
@@ -4696,6 +4825,8 @@ function loadStage(stageId, carId, paint, opts) {
         G.W = W; G.run = makeRun(W, carId, paint, opts.mode); G.run2 = null;
         if (opts.duel) setupDuel(W, carId, paint);
         if (opts.net) setupNet(W, opts.net.slot); else netClear();
+        G.ai = null;
+        if (opts.ai) { setupAi(W, opts.ai); G.ai.run_name = opts.ai.run; }
         G.attract = !!opts.attract;
         P.n = 0; debris.length = 0; G.acc = 0;
         initWeather(stage.weather);
@@ -4737,6 +4868,7 @@ function stepGame(dt) {
     if (G.net) netHoldCount(run);
     stepRun(run, inp, G.net ? FXN : G.run2 ? FXD : FX);
     if (G.net) netCollide(run.car);
+    if (G.ai) { aiStep(); aiCollide(run.car); }
     if (G.run2) duelStep();
     if (G.attract && run.state === 'done' && run.doneT > 2.5) { G.run = makeRun(G.W, run.car.spec.id, 0); debris.length = 0; return; }
   }
@@ -4752,6 +4884,7 @@ function stepGame(dt) {
   stepParticles(dt); stepDebris(dt);
   if (G.run2) duelCams(dt); else updateCam(run, dt, false);
   if (G.net) netFrame(dt);
+  if (G.ai) aiHud();
   Audio2.update(run, dt, G);
 }
 

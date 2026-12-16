@@ -1,0 +1,4 @@
+runs/
+.venv/
+*.out
+__pycache__/
