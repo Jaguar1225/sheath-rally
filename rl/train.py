@@ -40,14 +40,19 @@ from runlog import RUNS, RunLog  # noqa: E402
 
 ALL_STAGES = ["fi1", "fi2", "fi3", "it1", "it2", "it3", "ke1", "ke2", "ke3", "se1", "se2", "se3",
               "wa1", "wa2", "wa3", "ma1", "ma2", "ma3", "jp1", "jp2", "jp3"]
+CIRCUITS = ["gp1", "gp2", "gp3", "gp4", "gp5"]          # closed circuits raced over laps (index.html, 95_circuits)
 BASELINE = HERE / "baseline.json"
 
 
 def stages_arg(s: str) -> list[str]:
     if s == "all":
         return list(ALL_STAGES)
+    if s == "circuits":
+        return list(CIRCUITS)
+    if s == "everything":
+        return ALL_STAGES + CIRCUITS
     out = [x.strip() for x in s.split(",") if x.strip()]
-    bad = [x for x in out if x not in ALL_STAGES]
+    bad = [x for x in out if x not in ALL_STAGES + CIRCUITS]
     if bad:
         raise SystemExit(f"unknown stages: {bad}")
     return out
@@ -237,7 +242,7 @@ class Watch(BaseCallback):
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--name", required=True)
-    ap.add_argument("--stages", default="fi1", help="comma list or 'all'")
+    ap.add_argument("--stages", default="fi1", help="comma list, 'all' (21 rally stages), 'circuits' (5) or 'everything'")
     ap.add_argument("--eval-stages", default="", help="default: the training stages (at most 6)")
     ap.add_argument("--car", default="kestrel")
     ap.add_argument("--steps", type=int, default=3_000_000)

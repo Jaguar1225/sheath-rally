@@ -1982,7 +1982,7 @@ function renderChunk(W, cx, cy) {
           // painted lines
           const dfS = q.fi - startI, dfF = q.fi - finishI;
           if ((dfS > -1.6 && dfS < 0) || (dfF > -1.6 && dfF < 0)) col = ((((u + 200) / 3) | 0) + (((s + 0.5) / 3) | 0)) & 1 ? 0x18181c : 0xf2f0ea;
-          for (let j = 0; j < splits.length; j++) { const d = q.fi - splits[j]; if (d > -0.7 && d < 0) col = 0xf6c62c; else if (d > -7 && d < 7 && ad > half - 3.2) col = (((s / 3) | 0) & 1) ? 0xf2f0ea : 0x2f6fd0; } // pit box edges
+          if (!tr.circuit) for (let j = 0; j < splits.length; j++) { const d = q.fi - splits[j]; if (d > -0.7 && d < 0) col = 0xf6c62c; else if (d > -7 && d < 7 && ad > half - 3.2) col = (((s / 3) | 0) & 1) ? 0xf2f0ea : 0x2f6fd0; } // pit box edges
           for (let j = 0; j < jumps.length; j++) { const d = q.fi - jumps[j]; if (d > -4 && d <= 0) col = shadeCol(col, 1.1 + (d + 4) * 0.035); else if (d > 0 && d < 3.5) col = shadeCol(col, 0.72 + d * 0.06); }
         } else if (!wet) {
           const sedge = ad - half;
@@ -2267,6 +2267,7 @@ function placeScenery(W) {
     }
   }
   clearRoad(W);
+  if (W.track.circuit) pitProps(W, mIdx);
   // freeze into typed arrays + grid
   const n = W.ox.length;
   W.on = n;
@@ -2564,9 +2565,10 @@ function stepExtras(run, inp, dt, fx) {
     car.tg = tyreGrip(run); return;
   }
   let box = -1;
-  for (let j = 0; j < tr.splits.length; j++) if (Math.abs(car.fi - tr.splits[j]) < 7) { box = j; break; }
-  if (box !== run.inBox) { run.inBox = box; if (box >= 0 && box !== run.lastPit && fx && fx.pit) fx.pit(run, 'box'); }
-  if (box >= 0 && box !== run.lastPit && car.speed < 9 && inp.brk > 0) { run.pitT = PIT_T; run.lastPit = box; car.vx = car.vy = car.w = 0; car.boostT = 0; if (fx && fx.pit) fx.pit(run, 'start'); return; }
+  if (tr.circuit) { if (pitStep(run, inp, fx)) return; }
+  else for (let j = 0; j < tr.splits.length; j++) if (Math.abs(car.fi - tr.splits[j]) < 7) { box = j; break; }
+  if (!tr.circuit && box !== run.inBox) { run.inBox = box; if (box >= 0 && box !== run.lastPit && fx && fx.pit) fx.pit(run, 'box'); }
+  if (!tr.circuit && box >= 0 && box !== run.lastPit && car.speed < 9 && inp.brk > 0) { run.pitT = PIT_T; run.lastPit = box; car.vx = car.vy = car.w = 0; car.boostT = 0; if (fx && fx.pit) fx.pit(run, 'start'); return; }
   // tyre wear
   const sf = clamp(car.speed / 260, 0, 1), slf = clamp((car.slip - 10) / 60, 0, 1);
   if (!car.air && car.speed > 4) run.wear = Math.max(0, run.wear - TYRES[run.tyre].wear * (ABRADE[car.surf] || 1) * (0.0015 + 0.004 * sf + 0.02 * slf + (car.hb ? 0.006 : 0)) * dt);
@@ -3428,8 +3430,8 @@ function bankRun(run) {
   const posAfter = rallyPos(c);
   out.rallyPos = posAfter; out.rallyDone = posAfter > 0; out.rallyJust = posAfter > 0 && posBefore === 0;
   if (posAfter > 0) {
-    const paidR = d.paidRally[c.id] || 9;
-    if (posAfter < paidR) { add(c.rally + ' P' + posAfter, RALLY_PAY[posAfter - 1] - (paidR <= 8 ? RALLY_PAY[paidR - 1] : 0)); d.paidRally[c.id] = posAfter; }
+    const pk = c.circuit ? 'gp' : c.id, paidR = d.paidRally[pk] || 9;
+    if (posAfter < paidR) { add(c.rally + ' P' + posAfter, RALLY_PAY[posAfter - 1] - (paidR <= 8 ? RALLY_PAY[paidR - 1] : 0)); d.paidRally[pk] = posAfter; }
   }
   out.unlockedNext = !nextWasOpen && stage.ci + 1 < COUNTRIES.length && unlocked(stage.ci + 1);
   const sb = seasonBoard();
@@ -3517,7 +3519,7 @@ const UI = (() => {
       return '<section class="screen clear" id="s-title"><div class="logo"><h1>Sheath</h1><div class="dust"><i></i><i></i><i></i><i></i><span class="plate">RALLY</span></div>' +
         '<p>Seven process zones, twenty-one recipe steps, six plasma sources. Out of the load lock and down onto the wafer.</p></div>' +
         '<div class="tmenu"><button class="btn go" data-a="drive" data-v="' + ns.id + '">' + (drove ? 'Continue' : 'Start rally') + '<small>SS' + (ns.si + 1) + ' ' + ns.name + ' · ' + ns.country.name + '</small></button>' +
-        '<div class="row"><button class="btn sm" data-a="rallies">Rallies</button>' + (NET.avail ? '<button class="btn sm" data-a="online">Online</button>' : '') + '<button class="btn sm" data-a="garage">Garage</button><button class="btn sm" data-a="settings">Settings</button></div>' +
+        '<div class="row"><button class="btn sm" data-a="rallies">Rallies</button><button class="btn sm" data-a="circuits">Circuits</button>' + (NET.avail ? '<button class="btn sm" data-a="online">Online</button>' : '') + '<button class="btn sm" data-a="garage">Garage</button><button class="btn sm" data-a="settings">Settings</button></div>' +
         '<div class="tstat"><span><b>' + drove + '</b>/21 stages</span><span><b>' + mc.n + '</b> medals</span><span><b>' + fmtCr(Save.d.credits) + '</b> credits</span>' + (Save.ok ? '' : '<span style="color:var(--bad)">This browser is blocking saves</span>') + '</div></div></section>';
     },
     rallies() {
@@ -3533,6 +3535,7 @@ const UI = (() => {
       return h;
     },
     rally(ci) {
+      if (!COUNTRIES[ci]) return SCREENS.circuits();
       curCountry = ci;
       const c = COUNTRIES[ci], b = Save.d.best, rb = rallyBoard(c), car = CAR_BY_ID[Save.d.car];
       let h = '<section class="screen">' + bar(c.rally, 'rallies') + '<div class="scroll"><div class="wrap"><div class="plate rhead"><div class="band">' + flagBand(c.id) + '</div><div class="in"><div><b>' + c.name + '</b><p>' + c.blurb + '</p></div><span class="tag">' + SURFS[SURF[c.surf]].name + '</span></div></div><div class="cols"><div class="stages">';
@@ -3552,7 +3555,7 @@ const UI = (() => {
       if (from) { garageFrom = from; garageIdx = Math.max(0, CARS.findIndex(c => c.id === Save.d.car)); }
       const c = CARS[garageIdx], owned = !!Save.d.owned[c.id], cur = Save.d.car === c.id, p = Save.d.paint[c.id] || 0;
       const st = (label, v) => '<div class="stat"><span>' + label + '</span><div class="tr"><i style="width:' + Math.round(clamp(v, 0.05, 1) * 100) + '%"></i></div></div>';
-      return '<section class="screen">' + bar('Garage', garageFrom === 'rally' ? 'rally' : 'title') + '<div class="scroll"><div class="wrap"><div class="gar"><div class="turn"><button class="arr" data-a="gprev" aria-label="Previous car">' + ICON_BACK + '</button><canvas id="turn" width="96" height="72"></canvas><button class="arr" data-a="gnext" aria-label="Next car">' + ICON_FWD + '</button></div>' +
+      return '<section class="screen">' + bar('Garage', garageFrom === 'rally' ? 'rally' : garageFrom === 'circuits' ? 'circuits' : 'title') + '<div class="scroll"><div class="wrap"><div class="gar"><div class="turn"><button class="arr" data-a="gprev" aria-label="Previous car">' + ICON_BACK + '</button><canvas id="turn" width="96" height="72"></canvas><button class="arr" data-a="gnext" aria-label="Next car">' + ICON_FWD + '</button></div>' +
         '<div class="ginfo"><span class="pix" style="color:var(--hot)">' + (garageIdx + 1) + ' / ' + CARS.length + ' · ' + ({ fwd: 'Front-wheel drive', rwd: 'Rear-wheel drive', awd: 'All-wheel drive' })[c.drive] + '</span><h3>' + c.name + '</h3><p>' + c.tag + '</p>' +
         st('Power', (c.power - 0.7) / 0.55) + st('Top speed', (c.top - 0.75) / 0.38) + st('Grip', (c.grip - 0.85) / 0.25) + st('Steering', (c.steer - 0.85) / 0.3) + st('Loose ground', (c.loose - 0.85) / 0.47) +
         '<div class="sw">' + c.paints.map((pt, i) => '<button class="swatch' + (i === p ? ' on' : '') + '" data-a="paint" data-v="' + i + '" aria-label="Paint ' + (i + 1) + '" style="background:' + cssCol(pt.body) + '"><i style="background:' + cssCol(pt.acc) + '"></i></button>').join('') + '</div>' +
@@ -3592,6 +3595,20 @@ const UI = (() => {
       const st = G.W.stage, w = rows[0];
       const tr = rows.map((r, i) => '<tr class="' + (i === 0 ? 'you' : '') + '"><td>' + (i + 1) + '</td><td>' + r.name + '</td><td class="t">' + (r.t != null ? fmtTime(r.t) : 'DNF') + '</td><td class="g">' + (i && r.t != null && w.t != null ? '+' + (r.t - w.t).toFixed(2) : '') + '</td></tr>').join('');
       return '<section class="screen">' + bar('Duel', 'rally') + '<div class="scroll"><div class="wrap"><div class="plate rtime"><span class="pix">SS' + (st.si + 1) + ' · ' + st.name + '</span><div class="big">' + (w.t != null ? w.name.slice(0, 2) + ' wins' : 'No finish') + '</div></div><div class="panel side"><table class="board"><tbody>' + tr + '</tbody></table></div><div class="acts"><button class="btn go" data-a="duel" data-v="' + st.id + '">Rematch</button><button class="btn" data-a="rally" data-v="' + st.ci + '">Stages</button></div></div></div></section>';
+    },
+    circuits() {
+      const b = Save.d.best, rb = rallyBoard(GP), car = CAR_BY_ID[Save.d.car];
+      let h = '<section class="screen">' + bar(GP.rally, 'title') + '<div class="scroll"><div class="wrap"><div class="plate rhead"><div class="in"><div><b>Circuits</b><p>' + GP.blurb + ' Pit lane beside the main straight: enter before the line, the limiter holds you to 80 km/h, stop in a box with the brake held for new tyres. Once a lap.</p></div><span class="tag">Laps</span></div></div><div class="res"><div style="display:flex;flex-direction:column;gap:10px">';
+      GP.stages.forEach((s) => {
+        const c = s.circuit, mt = medalTimes(s), bs = b[s.id], lapKm = kmOf(miniOf(s).len) / c.laps;
+        h += '<div class="panel stg"><canvas width="152" height="152" data-mini="' + s.id + '"></canvas><div class="mid"><span class="pix ss">' + s.country.zone.name + ' · ' + c.laps + ' laps × ' + lapKm.toFixed(1) + ' km</span><b>' + s.name + '</b><div class="meta">' + TOD_NAME[s.tod] + ' · ' + s.blurb + '</div>' +
+          '<div class="best num">' + (bs ? medalDot(bs.medal) + fmtTime(bs.t) : '<span style="color:var(--mute)">Not raced</span>') + '</div>' +
+          '<div class="tg num"><span>' + medalDot(3) + ' ' + fmtTime(mt[2]) + '</span><span>' + medalDot(2) + ' ' + fmtTime(mt[1]) + '</span><span>' + medalDot(1) + ' ' + fmtTime(mt[0]) + '</span></div></div>' +
+          '<div style="display:flex;flex-direction:column;gap:6px"><button class="btn go sm" data-a="drive" data-v="' + s.id + '">Race</button><button class="btn sm" data-a="duel" data-v="' + s.id + '">2P duel</button>' + (NET.avail ? '<button class="btn sm" data-a="vsai" data-v="' + s.id + '">vs AI</button>' : '') + '</div></div>';
+      });
+      h += '</div><div style="display:flex;flex-direction:column;gap:10px"><button class="panel carpick" data-a="garage" data-v="circuits"><canvas width="64" height="48" id="pickcar"></canvas><div style="text-align:left;flex:1"><b>' + car.name + '</b><span>Change car or paint</span></div></button>' +
+        '<div class="panel side"><h3>Grand Prix standings' + (rb ? (rb.complete ? '' : ' after ' + rb.done + ' of ' + GP.stages.length) : '') + '</h3>' + (rb ? boardRows(rb.rows, timeCells) : '<p class="note">Race a circuit to get on the board. Totals add up over every circuit you have raced.</p>') + '</div></div></div></div></div></section>';
+      return h;
     },
     online() {
       const L = NET.lobby || { rooms: [], max: 8 }, E = NET.esc, car = CAR_BY_ID[Save.d.car];
@@ -3646,6 +3663,7 @@ const UI = (() => {
     },
   };
   const AFTER = {
+    circuits() { document.querySelectorAll('[data-mini]').forEach(cv => drawMini(cv, STAGE_BY_ID[cv.dataset.mini], 14, 4)); drawCar($('pickcar'), Save.d.car, Save.d.paint[Save.d.car] || 0, 0.5); },
     room() { document.querySelectorAll('[data-mini]').forEach(cv => drawMini(cv, STAGE_BY_ID[cv.dataset.mini], 12, 3)); },
     rally(ci) { document.querySelectorAll('[data-mini]').forEach(cv => drawMini(cv, STAGE_BY_ID[cv.dataset.mini], 14, 4)); drawCar($('pickcar'), Save.d.car, Save.d.paint[Save.d.car] || 0, 0.5); },
     settings() { const v = $('vol'); v.addEventListener('input', () => { set().vol = +v.value; Audio2.setVol(+v.value); Save.store(); }); },
@@ -3663,7 +3681,7 @@ const UI = (() => {
     switch (a) {
       case 'title': Audio2.back(); show('title'); break;
       case 'rallies': Audio2.click(); show('rallies'); break;
-      case 'rally': Audio2.click(); show('rally', v != null && v !== '' && !isNaN(+v) ? +v : curCountry); break;
+      case 'rally': Audio2.click(); { const ci = v != null && v !== '' && !isNaN(+v) ? +v : curCountry; if (!COUNTRIES[ci]) show('circuits'); else show('rally', ci); } break;
       case 'locked': Audio2.deny(); toast('Finish top ' + UNLOCK_POS + ' in ' + COUNTRIES[+v - 1].name); break;
       case 'garage': Audio2.click(); show('garage', v || 'title'); break;
       case 'gprev': Audio2.click(); garageIdx = (garageIdx + CARS.length - 1) % CARS.length; show('garage'); break;
@@ -3683,6 +3701,7 @@ const UI = (() => {
       case 'go': Save.d.seen.help = 1; Save.store(); startStage(v); break;
       case 'duel': Audio2.click(); startStage(v, true); break;
       case 'vsai': Audio2.click(); toast('Fetching the AI driver'); NET.ai(v).then(ai => startStage(v, false, null, ai)).catch(e => toast(e.message)); break;
+      case 'circuits': Audio2.click(); show('circuits'); break;
       case 'online': Audio2.click(); NET.leave(); show('online'); NET.refreshLobby(); break;
       case 'ncreate': Audio2.click(); NET.create((lastStage || nextStage()).id).catch(e => toast(e.message)); break;
       case 'njoin': Audio2.click(); NET.join(v).catch(e => { toast(e.message); NET.refreshLobby(); }); break;
@@ -3695,7 +3714,7 @@ const UI = (() => {
       case 'resume': resume(); break;
       case 'pause': if (settingsFrom === 'pause') { show('pause'); } break;
       case 'restart': startStage(G.W.stage.id, !!G.run2, null, G.ai ? G.ai.src : null); break;
-      case 'quit': show('rally', G.W.stage.ci); break;
+      case 'quit': if (G.W.stage.circuit) show('circuits'); else show('rally', G.W.stage.ci); break;
       case 'champ': Audio2.medal(3); show('champ'); break;
     }
   }
@@ -4502,6 +4521,205 @@ function duelHud() {
   });
 }
 
+// ==== 95_circuits.js ====
+// Closed circuits raced over several laps, with an F1-style pit lane beside the main straight.
+// A circuit is one lap made of corner sequences from the rally stages (closed by rl-side search, see README), and the
+// track the game runs on is that lap laid down `laps` times over itself: same road every lap, so progress, splits
+// (= lap lines), pace notes, the AI's view and the finish all work as on a rally stage. The pit lane is extra road
+// beside the main straight: enter before the line, a wall between it and the track, eight garages, a speed limiter,
+// stop in a garage with the brake held to change tyres (once a lap).
+const CIRCUITS = [
+  { id: 'gp1', zone: 'fi', name: 'Wafer Center Ring', laps: 5, side: -1, tod: 'day', weather: 'clear', blurb: 'Long front straight, a fast sweeper, then the pillar esses and a hairpin back.',
+    lap: 's600 s48 r65,63 s46 s543 r169,145 s46 l61,248 s99 l46,84 r53,98 l51,92 r51,107 s89 r63,185 l43,129 s42 s40 l90,34 s252 r125,110 s800 r125,110 s1036' },
+  { id: 'gp2', zone: 'it', name: 'Mask Pattern Circuit', laps: 5, side: 1, tod: 'day', weather: 'clear', blurb: 'Tight first corner and a twisting top section over the pattern grid.',
+    lap: 's600 l84,42 s124 r41,91 l55,110 r43,115 l55,124 s97 s230 l109,67 s112 r44,120 l38,107 r37,129 s99 r47,222 s68 s103 l115.5,200 s800 l115.5,120 s722' },
+  { id: 'gp3', zone: 'wa', name: 'Wet Bench Circuit', laps: 5, side: 1, tod: 'sunset', weather: 'clear', blurb: 'Fourteen corners: a hairpin and a long run of linked bends around the benches.',
+    lap: 's600 s95 l162,128 s45 r70,132 l66,61 r98,60 l47,113 r38,103 l33,96 l70,120 r44,227 l34,122 r36,85 l40,116 s243 r42,105 s102 l108,51 s938 l44.8,110 s300 l83.2,110 s755' },
+  { id: 'gp4', zone: 'ma', name: 'Trench Canyon Ring', laps: 5, side: -1, tod: 'day', weather: 'clear', blurb: 'A climbing loop into the trench, a ladder of short turns and a fast exit.',
+    lap: 's600 r41,161 r167,133 s17 l56,127 r40,91 l49,97 r40,93 l34,167 r44,197 l45,209 s45 r13,251 s44 s45 l94,40 s61 s268 r190.45,150 s800 r102.55,90 s610' },
+  { id: 'gp5', zone: 'jp', name: 'Load Lock Speedway', laps: 4, side: 1, tod: 'dusk', weather: 'clear', blurb: 'A twisting top end, then the longest straight in the lab. Slipstream and brake late.',
+    lap: 's600 l90,34 s40 r156,178 l44,102 r44,95 l35,119 s118 l55,84 r34,87 l49,118 s150 l92,44 s76 r26,345 s108 l51,109 r34,95 l46,99 s2175 l96,110 s800 l96,110 s974' },
+];
+const CIRCUIT_WIDTH = 110, PIT = { D: 93, half: 22, in0: 330, in1: 190, out0: 300, out1: 440, garages: 8, g0: 160, gap: 50, limit: 166 };
+// the series behaves like one more rally for the classification, medals and credits; each circuit wears its zone's look
+const GP = { id: 'gp', name: 'Circuits', rally: 'Plasma Grand Prix', blurb: 'Five closed circuits raced over laps, with a pit lane for tyres.', surf: 'tarmac', width: CIRCUIT_WIDTH, stages: [], circuit: true };
+const CIRC_BY_SCRIPT = new Map();
+for (const c of CIRCUITS) {
+  const zone = COUNTRIES.find((k) => k.id === c.zone);
+  const country = Object.create(GP);
+  country.id = zone.id; country.theme = zone.theme; country.surf = zone.surf; country.zone = zone;   // the zone's flags and crowd; prize money is kept under 'gp' (bankRun)
+  const s = { id: c.id, name: c.name, blurb: c.blurb, tod: c.tod, weather: c.weather, country, ci: COUNTRIES.length, si: GP.stages.length, no: STAGES.length, circuit: c, script: 'circuit:' + c.id };
+  GP.stages.push(s); STAGES.push(s); STAGE_BY_ID[s.id] = s; CIRC_BY_SCRIPT.set(s.script, c);
+}
+// par times: the rule bot's race time (skill 1.1) x 1.2, measured with rl/worker.js like the stage pars
+Object.assign(PARS, { gp1: 157.8, gp2: 128.1, gp3: 146.2, gp4: 129.7, gp5: 157.8 });
+
+{
+  const lapTrack = buildTrack;
+  buildTrack = function (script, surf, w) {
+    const c = CIRC_BY_SCRIPT.get(script);
+    return c ? circuitTrack(c, lapTrack) : lapTrack(script, surf, w);
+  };
+}
+function circuitTrack(c, lapTrack) {
+  const one = lapTrack(c.lap, 'tarmac', CIRCUIT_WIDTH), s0 = one.startI, L = one.finishI - s0, N = c.laps;
+  const turn = one.a[one.finishI] - one.a[s0];
+  // close the lap exactly: the last point must be the first (the search leaves a few pixels)
+  const ex = one.x[one.finishI] - one.x[s0], ey = one.y[one.finishI] - one.y[s0];
+  const X = [], Y = [], A = [], K = [], Wd = [], S = [];
+  const put = (i, lapNo, fix) => { X.push(one.x[i] - ex * fix); Y.push(one.y[i] - ey * fix); A.push(one.a[i] + turn * lapNo); K.push(one.k[i]); Wd.push(one.w[i]); S.push(one.surf[i]); };
+  for (let i = 0; i < s0; i++) put(i, 0, 0);                  // run-up to the line: the end of the main straight (same road)
+  for (let lp = 0; lp < N; lp++) for (let i = 0; i < L; i++) put(s0 + i, lp, i / L);
+  const lead = 105;                                              // 420 px past the line after the last lap
+  for (let i = 0; i <= lead; i++) put(s0 + i, N, i / L);
+  // the run-up was built straight from the origin; the closed lap ends there too, so it lines up within the fix
+  const n = X.length, startI = s0, finishI = s0 + N * L;
+  const arcs = [];
+  for (let lp = 0; lp < N; lp++) for (const a of one.arcs) if (a.i0 >= s0 && a.i1 < one.finishI) arcs.push(Object.assign({}, a, { i0: a.i0 + lp * L, i1: a.i1 + lp * L }));
+  const marks = [];
+  for (let lp = 1; lp < N; lp++) marks.push({ t: 'split', i: startI + lp * L });
+  const tr = { n, x: Float32Array.from(X), y: Float32Array.from(Y), a: Float32Array.from(A), k: Float32Array.from(K), w: Float32Array.from(Wd), surf: Uint8Array.from(S),
+    marks, zones: [], arcs, startI, finishI, length: (finishI - startI) * STEP, circuit: { laps: N, L, side: c.side, lapLength: L * STEP, line: { x: X[startI], y: Y[startI] } } };
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (let i = 0; i < n; i++) { x0 = Math.min(x0, X[i]); x1 = Math.max(x1, X[i]); y0 = Math.min(y0, Y[i]); y1 = Math.max(y1, Y[i]); }
+  tr.bbox = [x0, y0, x1, y1];
+  tr.index = new PolyIndex(tr.x, tr.y, n, 130, 64);
+  tr.splits = marks.map((m) => m.i);
+  tr.notes = buildNotes(tr);
+  return tr;
+}
+
+// ----- the pit lane: along the main straight, which runs north (−y) through the line -----
+// lane centre x at height y, or null outside the lane; y0 is the line, side the lane's side of the track
+function pitX(tr, y) {
+  const C = tr.circuit, y0 = C.line.y, x0 = C.line.x, s = C.side, d = y0 - y;   // d: distance past the line (+ = after it)
+  if (d < -PIT.in0 || d > PIT.out1) return null;
+  let t;
+  if (d < -PIT.in1) t = (d + PIT.in0) / (PIT.in0 - PIT.in1);
+  else if (d > PIT.out0) t = 1 - (d - PIT.out0) / (PIT.out1 - PIT.out0);
+  else t = 1;
+  t = t * t * (3 - 2 * t);
+  return x0 + s * PIT.D * t;
+}
+// which garage a point is in (0..7), or −1; garages sit along the full-width part of the lane
+function pitGarage(tr, x, y) {
+  const C = tr.circuit, d = C.line.y - y, k = Math.round((PIT.g0 - (-d)) / PIT.gap);
+  if (k < 0 || k >= PIT.garages) return -1;
+  const gy = C.line.y - (-PIT.g0 + k * PIT.gap);
+  const lx = pitX(tr, y);
+  return lx != null && Math.abs(gy - y) < 14 && Math.abs(x - lx) < PIT.half ? k : -1;
+}
+function inPitLane(tr, x, y) { const lx = pitX(tr, y); return lx != null && Math.abs(x - lx) < PIT.half; }
+// physics: the lane is road
+{
+  const base = surfaceAt;
+  surfaceAt = function (W, x, y, hintFi, out) {
+    const o = base(W, x, y, hintFi, out), tr = W.track;
+    o.pit = false;
+    if (tr.circuit && inPitLane(tr, x, y)) {
+      o.pit = true;
+      if (!o.on) { const lx = pitX(tr, y); o.on = true; o.edge = Math.abs(x - lx) - PIT.half; o.shoulder = false; o.surf = SURF.tarmac; o.water = 0; }
+    }
+    return o;
+  };
+}
+// stops, the limiter and the 'once a lap' rule
+function pitStep(run, inp, fx) {
+  const car = run.car, tr = run.W.track;
+  const inLane = inPitLane(tr, car.x, car.y);
+  if (inLane !== !!run.inLane) { run.inLane = inLane; if (inLane && fx && fx.msg) fx.msg('Pit lane · limiter on'); }
+  if (inLane) {
+    // limiter: everywhere the lane runs beside the wall
+    const d = tr.circuit.line.y - car.y;
+    if (d > -PIT.in1 && d < PIT.out0 && car.speed > PIT.limit) { const k = PIT.limit / car.speed; car.vx *= k; car.vy *= k; car.boostT = 0; }
+  }
+  const g = inLane ? pitGarage(tr, car.x, car.y) : -1, lap = run.split;
+  const box = g >= 0 ? lap * 16 + g : -1;
+  if (box !== run.inBox) { run.inBox = box; if (box >= 0 && run.lastPitLap !== lap && fx && fx.pit) fx.pit(run, 'box'); }
+  if (box >= 0 && run.lastPitLap !== lap && car.speed < 9 && inp.brk > 0) { run.pitT = PIT_T; run.lastPitLap = lap; run.lastPit = box; car.vx = car.vy = car.w = 0; car.boostT = 0; if (fx && fx.pit) fx.pit(run, 'start'); return true; }
+  return false;
+}
+// props: nothing solid in the lane or where the wall goes; then the wall and the garages
+function pitProps(W, mIdxOf) {
+  const tr = W.track, C = tr.circuit, keep = [];
+  const reach = (o) => W.ohx[o] > 0 ? Math.max(W.ohx[o], W.ohy[o]) : Math.max(W.or[o], 4);
+  for (let o = 0; o < W.ox.length; o++) {
+    const x = W.ox[o], y = W.oy[o], lx = pitX(tr, y);
+    if (lx != null) {
+      const ext = reach(o);
+      // lane, the wall strip between lane and track, and the garage row
+      const inner = C.line.x + C.side * (tr.w[tr.startI] - 2), outer = lx + C.side * (PIT.half + 70);
+      if (x + ext > Math.min(inner, outer) && x - ext < Math.max(inner, outer)) continue;
+    }
+    keep.push(o);
+  }
+  for (const k of ['ox', 'oy', 'orot', 'om', 'ofl', 'or', 'ohx', 'ohy']) W[k] = keep.map((o) => W[k][o]);
+  const put = (name, x, y, rot) => {
+    const m = getModel(name, W.night), col = m.col;
+    let fl = 0, r = 0, hx = 0, hy = 0;
+    if (Array.isArray(col)) { fl |= OB_BOX; hx = col[0]; hy = col[1]; r = Math.hypot(hx, hy); } else if (col > 0) { fl |= OB_CIRCLE; r = col; }
+    W.ox.push(x); W.oy.push(y); W.orot.push(rot); W.om.push(mIdxOf(name)); W.ofl.push(fl); W.or.push(r); W.ohx.push(hx); W.ohy.push(hy);
+  };
+  // the pit wall: between the track edge and the lane, where the lane is fully out
+  const half = tr.w[tr.startI], wx = C.line.x + C.side * (half + (PIT.D - PIT.half - half) / 2);
+  const wl = (getModel('wall', W.night).col || [8])[0] * 2 || 16;
+  for (let d = -PIT.in1 + 10; d <= PIT.out0 - 10; d += wl) put('wall', wx, C.line.y - d, Math.PI / 2);
+  // garages: a process chamber behind each box (the model looks about twice its collision size, so it stands back),
+  // left out where another part of the circuit runs close behind the pits
+  for (let k = 0; k < PIT.garages; k++) {
+    const y = C.line.y - (-PIT.g0 + k * PIT.gap), x = C.line.x + C.side * (PIT.D + PIT.half + 50);
+    const i = tr.index.nearest(x, y), far = i < 0 || Math.sqrt(tr.index.d2) > tr.w[i] + 60 || Math.abs(tr.x[i] - C.line.x) < 2;
+    if (far) put('chamber', x, y, C.side > 0 ? Math.PI : 0);
+  }
+}
+// ground: paint the lane over the finished ground patch
+{
+  const base = renderChunk;
+  renderChunk = function (W, cx, cy) {
+    const ch = base(W, cx, cy), tr = W.track;
+    if (!tr.circuit) return ch;
+    const C = tr.circuit, x0 = cx * CS - 1, y0 = cy * CS - 1, S = CS + 2;
+    const yTop = C.line.y - PIT.out1, yBot = C.line.y + PIT.in0;
+    if (y0 > yBot || y0 + S < yTop) return ch;
+    const reachX = PIT.D + PIT.half + 8;
+    if (Math.max(x0, x0 + S) < C.line.x - reachX || Math.min(x0, x0 + S) > C.line.x + reachX) return ch;
+    const g = ch.ctx;
+    for (let py = 0; py < S; py++) {
+      const y = y0 + py, lx = pitX(tr, y); if (lx == null) continue;
+      const d = C.line.y - y, full = d > -PIT.in1 && d < PIT.out0;
+      let a = Math.round(lx - PIT.half - x0), b = Math.round(lx + PIT.half - x0);
+      // where the lane still lies on the track (the start of the entry, the end of the exit) the track's own paint stays
+      const roadEdge = Math.round(C.line.x + C.side * (tr.w[tr.startI] - 1) - x0);
+      if (C.side < 0) b = Math.min(b, roadEdge); else a = Math.max(a, roadEdge);
+      if (b - a < 2) continue;
+      g.fillStyle = '#6c6878'; g.fillRect(a, py, b - a, 1);
+      g.fillStyle = '#f2f0ea'; if (C.side < 0 || Math.abs(lx - C.line.x) > tr.w[tr.startI]) g.fillRect(a, py, 2, 1); if (C.side > 0 || Math.abs(lx - C.line.x) > tr.w[tr.startI]) g.fillRect(b - 2, py, 2, 1);
+      if (full) { g.fillStyle = '#f6c62c'; const m = Math.round(lx - x0 + C.side * (PIT.half - 7)); g.fillRect(m, py, 1, 1); }  // fast lane / working lane line
+      // limiter lines across the lane
+      if (Math.abs(d + PIT.in1) < 1.5 || Math.abs(d - PIT.out0) < 1.5) { g.fillStyle = '#2f6fd0'; g.fillRect(a, py, b - a, 1); }
+      // garage boxes: yellow frames on the working side
+      for (let k = 0; k < PIT.garages; k++) {
+        const gy = -PIT.g0 + k * PIT.gap, e = d - gy;
+        if (Math.abs(e) <= 12) {
+          const bx0 = C.side > 0 ? Math.round(lx - x0) : a + 2, bx1 = C.side > 0 ? b - 2 : Math.round(lx - x0);
+          g.fillStyle = Math.abs(Math.abs(e) - 12) < 1 ? '#f6c62c' : '#75707f';
+          if (Math.abs(Math.abs(e) - 12) < 1) g.fillRect(bx0, py, bx1 - bx0, 1); else { g.fillRect(bx0 + 1, py, bx1 - bx0 - 2, 1); g.fillStyle = '#f6c62c'; g.fillRect(C.side > 0 ? bx1 - 1 : bx0, py, 1, 1); }
+        }
+      }
+    }
+    return ch;
+  };
+}
+// laps on the HUD
+function lapHud() {
+  const tr = G.W.track; if (!tr.circuit || !G.run) return;
+  const run = G.run, n = tr.circuit.laps, lap = Math.min(n, run.split + 1);
+  const key = run.state === 'done' ? 'done' : lap;
+  if (G._lapKey === key) return; G._lapKey = key;
+  const e = document.getElementById('h-ss'); if (e) e.textContent = G.W.stage.name + (run.state === 'done' ? ' · Finished' : ' · Lap ' + lap + '/' + n);
+  if (lap === n && n > 1 && run.state === 'run' && hasUI) UI.toast('Final lap');
+}
+
 // ==== 93_rl.js ====
 // The learned driver (sheath-rally/rl). Training runs this same code in Node (rl/game.js loads this file), so what the
 // policy saw while learning is exactly what it sees here. Keep rl/env.js's reward next to these if anything changes.
@@ -4872,7 +5090,7 @@ function loadStage(stageId, carId, paint, opts) {
         G.W = W; G.run = makeRun(W, carId, paint, opts.mode); G.run2 = null;
         if (opts.duel) setupDuel(W, carId, paint);
         if (opts.net) setupNet(W, opts.net.slot); else netClear();
-        G.ai = null;
+        G.ai = null; G._lapKey = null;
         if (opts.ai) { setupAi(W, opts.ai); G.ai.run_name = opts.ai.run; }
         G.attract = !!opts.attract;
         P.n = 0; debris.length = 0; G.acc = 0;
@@ -4932,6 +5150,7 @@ function stepGame(dt) {
   if (G.run2) duelCams(dt); else updateCam(run, dt, false);
   if (G.net) netFrame(dt);
   if (G.ai) aiHud();
+  if (G.W.track.circuit && G.state === 'race') lapHud();
   Audio2.update(run, dt, G);
 }
 
