@@ -58,13 +58,14 @@ class RallyVecEnv(VecEnv):
         else:
             self.split = [n_envs // workers + (1 if i < n_envs % workers else 0) for i in range(workers)]
         self.ws = [Worker() for _ in range(workers)]
-        obs_n = None
+        # every worker builds its stage maps at init (a few seconds): ask them all first, then collect, so they build at once
         for i, (w, n) in enumerate(zip(self.ws, self.split)):
             if race:
-                obs_n = w.call({"cmd": "init", "mode": "race", "races": n // race["learners"], "learners": race["learners"], "cars": race["cars"],
-                                "botShare": race.get("bot_share", 0.3), "car": car, "stages": list(stages), "seed": seed * 100 + i, "randomStart": random_start})["obs_n"]
+                w.send({"cmd": "init", "mode": "race", "races": n // race["learners"], "learners": race["learners"], "cars": race["cars"],
+                        "botShare": race.get("bot_share", 0.3), "car": car, "stages": list(stages), "seed": seed * 100 + i, "randomStart": random_start})
             else:
-                obs_n = w.call({"cmd": "init", "n": n, "car": car, "stages": list(stages), "seed": seed * 100 + i, "randomStart": random_start})["obs_n"]
+                w.send({"cmd": "init", "n": n, "car": car, "stages": list(stages), "seed": seed * 100 + i, "randomStart": random_start})
+        obs_n = [w.recv()["obs_n"] for w in self.ws][0]
         obs_space = spaces.Box(-np.inf, np.inf, (obs_n,), np.float32)
         act_space = spaces.Box(-1.0, 1.0, (4,), np.float32)
         super().__init__(n_envs, obs_space, act_space)
