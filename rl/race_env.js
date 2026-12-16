@@ -12,12 +12,12 @@ class RaceEnv {
     this.g = g;
     this.o = { car: 'kestrel', stages: ['fi1'], cars: 8, learners: 4, randomStart: 0.5, segSeconds: 30, seed: 1, botShare: 0.3 };
     for (const k in opts || {}) if (opts[k] != null) this.o[k] = opts[k];
-    this.worlds = {}; this.rng = mulberry(this.o.seed); this.pool = [];
+    this.rng = mulberry(this.o.seed); this.pool = [];
     this.inp = []; for (let i = 0; i < this.o.cars; i++) this.inp.push({ steer: 0, thr: 0, brk: 0, hb: false, boost: false });
     this.obs = []; for (let i = 0; i < this.o.learners; i++) this.obs.push(new Float32Array(g.RL_RACE_N));
     this.ob2 = new Float32Array(g.RL_RACE_N); this.ob1 = new Float32Array(g.RL_OBS_N);
   }
-  world(id) { return this.worlds[id] || (this.worlds[id] = this.g.buildWorld(this.g.STAGE_BY_ID[id])); }
+  world(id) { return this.g.freshWorld(id); }   // shared by every car in this process (game.js)
   setPool(pool) { this.pool = pool || []; }
   // who drives the rival seats: a pool snapshot (newest more often) or the rule bot at a random skill
   rival() {

@@ -16,10 +16,10 @@ class RallyEnv {
   constructor(g, opts) {
     this.g = g; this.o = { car: 'kestrel', stages: ['fi1'], randomStart: 0.5, segSeconds: 30, seed: 1 };
     for (const k in opts || {}) if (opts[k] != null) this.o[k] = opts[k];
-    this.worlds = {}; this.rng = mulberry(this.o.seed); this.obs = new Float32Array(g.RL_OBS_N);
+    this.rng = mulberry(this.o.seed); this.obs = new Float32Array(g.RL_OBS_N);
     this.inp = { steer: 0, thr: 0, brk: 0, hb: false, boost: false };
   }
-  world(id) { return this.worlds[id] || (this.worlds[id] = this.g.buildWorld(this.g.STAGE_BY_ID[id])); }
+  world(id) { return this.g.freshWorld(id); }   // shared by every car in this process (game.js)
   // full: from the start line to the finish (evaluation); otherwise maybe from a random point for a short stretch
   reset(full, stageId) {
     const g = this.g, st = stageId || this.o.stages[(this.rng() * this.o.stages.length) | 0];

@@ -28,7 +28,7 @@ function loadGame(file) {
   const BOOT = "if (!location.hash.startsWith('#gallery')) boot();";
   if (!src.includes(BOOT)) throw new Error('index.html changed: boot line not found');
   src = src.replace(BOOT, '');
-  src += '\n;globalThis.__game = { G, STAGES, STAGE_BY_ID, CARS, CAR_BY_ID, DT, STEP, buildWorld, makeRun, stepRun, botDrive, resetCar, trackPoint, angDiff, clamp, PARS, rlObserve, rlForward, rlAct, rlCollide, rlGrid, RL_OBS_N, RL_RACE_N, RL_REPEAT, RL_AHEAD };';
+  src += '\n;globalThis.__game = { G, STAGES, STAGE_BY_ID, CARS, CAR_BY_ID, DT, STEP, buildWorld, makeRun, stepRun, botDrive, resetCar, trackPoint, angDiff, clamp, PARS, rlObserve, rlForward, rlAct, rlCollide, rlGrid, RL_OBS_N, RL_RACE_N, RL_REPEAT, RL_AHEAD, OB_GONE };';
   const S = stub();
   const ctx = {
     console, Math, Date, JSON, Map, Set, WeakMap, Float32Array, Float64Array, Int32Array, Uint8Array, Uint16Array, Int16Array, Uint32Array, Uint8ClampedArray, Int8Array, ArrayBuffer, DataView,
@@ -45,6 +45,11 @@ function loadGame(file) {
   ctx.window = ctx; ctx.globalThis = ctx; ctx.self = ctx;
   vm.createContext(ctx);
   vm.runInContext(src, ctx, { filename: 'index.html' });
-  return ctx.__game;
+  const g = ctx.__game, worlds = {};
+  // one map per stage for every car in this process (a map is ~5 MB and takes ~0.2 s to build);
+  // cones and boards a car knocked over stand up again when a new run starts on that map
+  g.world = (id) => worlds[id] || (worlds[id] = g.buildWorld(g.STAGE_BY_ID[id]));
+  g.freshWorld = (id) => { const W = g.world(id), f = W.ofl, gone = g.OB_GONE; for (let i = 0; i < f.length; i++) if (f[i] & gone) f[i] &= ~gone; return W; };
+  return g;
 }
 module.exports = { loadGame };
