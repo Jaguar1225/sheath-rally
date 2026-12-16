@@ -24,6 +24,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     if (m.cmd === 'init' && m.mode === 'race') {
       races = [];
       for (let i = 0; i < m.races; i++) races.push(new RaceEnv(g, { car: m.car, stages: m.stages, seed: (m.seed || 1) * 1000 + i, cars: m.cars, learners: m.learners, randomStart: m.randomStart, botShare: m.botShare }));
+      for (const st of m.stages) g.world(st);    // build every map now, not in the middle of training (see below)
       out({ obs_n: g.RL_RACE_N, slots: m.races * m.learners });
     } else if (m.cmd === 'pool') {
       for (const r of races || []) r.setPool(m.pool);
@@ -46,6 +47,9 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     } else if (m.cmd === 'init') {
       envs = []; races = null;
       for (let i = 0; i < m.n; i++) envs.push(new RallyEnv(g, { car: m.car, stages: m.stages, seed: (m.seed || 1) * 1000 + i, randomStart: m.randomStart == null ? 0.5 : m.randomStart }));
+      // every map is built here, while all workers start at once: built lazily, each first visit to a stage would stall
+      // this worker ~0.2 s, and every other worker waits for the slowest one at each step (21 stages x 56 workers adds up)
+      for (const st of m.stages) g.world(st);
       out({ obs_n: OBS_N });
     } else if (m.cmd === 'reset') {
       out({ obs: envs.map((e) => arr(e.reset())) });
