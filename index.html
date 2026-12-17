@@ -3632,10 +3632,12 @@ const UI = (() => {
     room() {
       const v = NET.view, E = NET.esc, st = STAGE_BY_ID[v.stage], me = v.players.find(p => p.me) || {};
       const rows = v.players.map(p => { const c = CAR_BY_ID[p.car], pt = c.paints[p.paint] || c.paints[0];
-        return '<tr class="' + (p.me ? 'you' : '') + '"><td>' + (p.slot + 1) + '</td><td><span class="fl"><i style="background:' + cssCol(pt.body) + '"></i><i style="background:' + cssCol(pt.acc) + '"></i></span>' + E(p.user) + '</td><td>' + c.name + '</td><td class="t">' + (p.host ? 'Host' : p.ready ? 'Ready' : '·') + '</td></tr>'; }).join('');
+        return '<tr class="' + (p.me ? 'you' : '') + '"><td>' + (p.slot + 1) + '</td><td><span class="fl"><i style="background:' + cssCol(pt.body) + '"></i><i style="background:' + cssCol(pt.acc) + '"></i></span>' + E(p.user) + '</td><td>' + c.name + '</td><td class="t">' + (p.ai ? 'AI' : p.host ? 'Host' : p.ready ? 'Ready' : '·') + '</td></tr>'; }).join('');
       const allReady = v.players.every(p => p.ready);
       const ctl = v.is_host
-        ? '<div class="row"><button class="btn sm" data-a="nstage" data-v="-1">Prev stage</button><button class="btn sm" data-a="nstage" data-v="1">Next stage</button></div><button class="btn go" data-a="nstart"' + (allReady ? '' : ' disabled') + '>Start<small>' + (allReady ? v.players.length + ' driver' + (v.players.length > 1 ? 's' : '') : 'Waiting for everyone to be ready') + '</small></button>'
+        ? '<div class="row"><button class="btn sm" data-a="nstage" data-v="-1">Prev stage</button><button class="btn sm" data-a="nstage" data-v="1">Next stage</button></div>' +
+          '<div class="row"><button class="btn sm" data-a="naiadd"' + (v.players.length >= 8 ? ' disabled' : '') + '>Add AI</button><button class="btn sm" data-a="nairm"' + (v.players.some(p => p.mine) ? '' : ' disabled') + '>Remove AI</button></div>' +
+          '<button class="btn go" data-a="nstart"' + (allReady ? '' : ' disabled') + '>Start<small>' + (allReady ? v.players.length + ' driver' + (v.players.length > 1 ? 's' : '') : 'Waiting for everyone to be ready') + '</small></button>'
         : '<button class="btn go" data-a="nready">' + (me.ready ? 'Not ready' : 'Ready') + '<small>The host starts the race</small></button>';
       return '<section class="screen">' + bar(E(v.name), 'nleave', '<span></span>') + '<div class="scroll"><div class="wrap"><div class="res"><div style="display:flex;flex-direction:column;gap:10px">' +
         '<div class="panel nstage"><canvas width="120" height="120" data-mini="' + st.id + '"></canvas><div><span class="pix ss">' + st.country.rally + ' · SS' + (st.si + 1) + ' · ' + kmOf(miniOf(st).len).toFixed(1) + ' km</span><b style="display:block;font-size:20px">' + st.name + '</b><div class="note">' + TOD_NAME[st.tod] + ' · ' + WX_NAME[st.weather] + '</div></div></div>' + ctl + '</div>' +
@@ -3716,6 +3718,8 @@ const UI = (() => {
       case 'nready': Audio2.click(); NET.call('ready', { ready: !(NET.view.players.find(p => p.me) || {}).ready }); break;
       case 'nstage': { Audio2.click(); const i = STAGES.findIndex(s => s.id === NET.view.stage); NET.call('stage', { stage: STAGES[(i + +v + STAGES.length) % STAGES.length].id }); } break;
       case 'nstart': Audio2.click(); NET.call('start'); break;
+      case 'naiadd': Audio2.click(); NET.call('ai', {}); break;
+      case 'nairm': Audio2.click(); NET.call('ai', { remove: true }); break;
       case 'nleave': Audio2.back(); NET.leave(); show('online'); NET.refreshLobby(); break;
       case 'nresume': show(''); break;
       case 'nquit': Audio2.back(); NET.leave(); show('online'); NET.refreshLobby(); break;
@@ -4909,7 +4913,7 @@ function aiAllDone() {
   return A.cars.every((c) => c.run.state === 'done' || c.dnf);
 }
 function aiFastForward(ms) {
-  const A = G.ai; if (!A || G.run.state !== 'done' || aiAllDone()) return;
+  const A = G.ai; if (!A || A.online || G.run.state !== 'done' || aiAllDone()) return;
   // the cap counts steps after your finish, not the cars' own clocks (a car that never left the countdown or the reset
   // state has a clock that does not move), and gives up after 4 s of waiting on screen whatever happens
   const t0 = performance.now(), capN = AI_CAP * 60;
@@ -5115,10 +5119,27 @@ NET.beginRace = function () {
   for (const p of v.players) NET.names[p.slot] = p.user;
   // keep the seat while the stage loads (slow machines can take a while)
   const ka = setInterval(() => { if (!NET.racing || G.net) { clearInterval(ka); return; } NET.api('rooms/' + v.id + '/state', {}).catch(() => { }); }, 4000);
-  UI.startStage(v.stage, false, { slot: v.me, car: me.car, paint: me.paint });
+  const bots = v.players.filter((p) => p.mine), go = (ai) => UI.startStage(v.stage, false, { slot: v.me, car: me.car, paint: me.paint, bots, ai });
+  if (!bots.length) return go(null);
+  NET.ai(v.stage).then(go, () => { if (hasUI) UI.toast('No learned AI for this stage: rule bots drive the AI seats'); go(null); });
 };
 NET.loaded = function () { NET.call('loaded'); };
 
+// the host drives the room's AI seats on its own screen: learned policies (or the rule bot), reported with its own car
+function setupNetAi(W, bots, ai) {
+  const tr = W.track, P = {}, cars = [], all = [G.run];
+  bots.forEach((b, i) => {
+    const r = makeRun(W, b.car, b.paint), pol = ai ? ai.policies[i % ai.policies.length] : null;
+    trackPoint(tr, tr.startI - 9 - (b.slot >> 1) * 9, b.slot & 1 ? 16 : -16, P);
+    r.car.x = P.x; r.car.y = P.y; r.car.a = P.a; r.netSlot = b.slot;
+    r.car.user = b.user; r.car.local = true;
+    all.push(r);
+    cars.push({ run: r, pol, slot: b.slot, name: ai ? ai.names[i % ai.names.length] : 'AI bot', inp: { steer: 0, thr: 0, brk: 0, hb: false, boost: false },
+      obs: new Float32Array(Math.max(RL_RACE_N, pol && pol.obs_n || RL_OBS_N)), tag: null });
+    NET.cars.push(r.car);                    // drawn with the others; netFrame and netTags skip local cars
+  });
+  G.ai = { cars, all, k: 0, name: cars[0].name, run: cars[0].run, pol: cars[0].pol, src: ai, online: true };
+}
 // put the cars on a two-wide grid behind the line, in slot order
 function setupNet(W, slot) {
   const tr = W.track, P = {}, row = slot >> 1, car = G.run.car;
@@ -5141,14 +5162,14 @@ function netHoldCount(run) {
   run.count = NET.startLocal == null ? 3.6 : clamp(NET.startLocal - performance.now() / 1000, 0.0001, 3.6);
 }
 // the others are solid for our car only: we bounce off them, they hear about it from their own screen
-function netCollide(car) {
+function netCollide(car, quiet) {
   if (car.air) return;
   for (const o of NET.cars) {
     const s = o.s;
-    if (!s || o.left || s.st === 'done' || o.z > 6) continue;
+    if (o.local || !s || o.left || s.st === 'done' || o.z > 6) continue;
     o.vx = s.vx || 0; o.vy = s.vy || 0; o.spec = o.spec || CAR_BY_ID[o.carId] || null;
     const v = carContact(car, o, true);
-    if (v > 30) { cam.shake = Math.min(1, cam.shake + 0.2); Audio2.thud(Math.min(1, v / 150)); }
+    if (v > 30 && !quiet) { cam.shake = Math.min(1, cam.shake + 0.2); Audio2.thud(Math.min(1, v / 150)); }
   }
 }
 async function netSend() {
@@ -5157,7 +5178,10 @@ async function netSend() {
   NET.busy = true; NET.sentT = performance.now();
   const t0 = performance.now();
   try {
-    const d = await NET.api('rooms/' + room + '/state', { x: c.x, y: c.y, a: c.a, z: c.z, vx: c.vx, vy: c.vy, fi: c.fi, roll: c.roll, pitch: c.pitch, st: run.state });
+    const pack = (q, st) => ({ x: q.x, y: q.y, a: q.a, z: q.z, vx: q.vx, vy: q.vy, fi: q.fi, roll: q.roll, pitch: q.pitch, st });
+    const body = pack(c, run.state);
+    if (G.ai && G.ai.online) body.ai = G.ai.cars.map((a) => ({ slot: a.slot, s: pack(a.run.car, a.run.state) }));
+    const d = await NET.api('rooms/' + room + '/state', body);
     if (NET.room !== room) return;
     NET.fails = 0;
     const rtt = (performance.now() - t0) / 1000;
@@ -5183,9 +5207,15 @@ function netCar(o) {
 function netFrame(dt) {
   const now = performance.now();
   if (!NET.busy && now - NET.sentT > 66 && !NET.ended) netSend();
+  // the host's AI cars: each finish goes to the room under the driver's name
+  if (G.ai && G.ai.online) for (const a of G.ai.cars) if (a.run.state === 'done' && !a.sent) {
+    a.sent = true;
+    const send = (n) => NET.api('rooms/' + NET.room + '/finish', { time: a.run.finishT, slot: a.slot, name: a.name }).catch((e) => { if (n > 0 && e.status !== 400) setTimeout(() => send(n - 1), 800); });
+    send(3);
+  }
   const k = Math.min(1, dt * 10);
   for (const o of NET.cars) {
-    const s = o.s; if (!s) continue;
+    const s = o.s; if (o.local || !s) continue;
     o.since += dt;
     const ext = Math.min(o.since + 0.04, 0.4), tx = s.x + s.vx * ext, ty = s.y + s.vy * ext;
     if (Math.hypot(tx - o.x, ty - o.y) > 140) { o.x = tx; o.y = ty; o.a = s.a; }
@@ -5203,6 +5233,7 @@ function netTags() {
   const box = document.getElementById('h-tags'); if (!box) return;
   const dpr = Math.min(3, window.devicePixelRatio || 1), f = V.k / dpr;
   for (const o of NET.cars) {
+    if (o.local) continue;                   // the host's AI cars have their tags from aiHud
     if (!o.tag) { o.tag = document.createElement('div'); o.tag.className = 'ntag'; o.tag.textContent = o.user; box.appendChild(o.tag); }
     const x = (scrX(o.x, o.y) - 1) * f, y = (scrY(o.x, o.y) - o.z - 26 - 1) * f;
     const on = x > -60 && y > -30 && x < V.W * f + 60 && y < V.H * f;
@@ -5215,6 +5246,8 @@ function netStandings() {
   const rows = [{ name: NET.myName, me: true, fi: G.run.car.fi, t: NET.finished ? NET.myTime : null }];
   for (const slot in NET.names) {
     if (+slot === NET.slot) continue;
+    const a = G.ai && G.ai.online ? G.ai.cars.find((c) => c.slot === +slot) : null;
+    if (a) { rows.push({ name: a.name, fi: a.run.car.fi, t: a.run.state === 'done' ? a.run.finishT : null }); continue; }
     const o = NET.byslot[slot];
     if (o && o.left) continue;
     rows.push({ name: NET.names[slot], fi: o && o.s ? o.s.fi : -1, t: o ? o.finish : null });
@@ -5249,7 +5282,8 @@ function aiStep() {
   for (const c of A.cars) {
     const r = c.run;
     if (r.state === 'count') r.count = G.run.state === 'count' ? G.run.count : 0;
-    if (think && r.state === 'run') {
+    if (!c.pol) { if (r.state === 'run') { botDrive(r, 1.05, c.inp); if (r.wx) botStrategy(r); } }
+    else if (think && r.state === 'run') {
       const race = (c.pol.obs_n || RL_OBS_N) > RL_OBS_N, out = rlForward(c.pol, rlObserve(r, c.obs, race ? A.all : null));
       rlAct(out, c.inp);
       if (r.wx) { if (out.length >= 6) rlPitAct(r, out); else botStrategy(r); }
@@ -5269,7 +5303,7 @@ function aiHud() {
     c.tag.style.display = on ? '' : 'none';
     if (on) c.tag.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px) translate(-50%,-100%)';
   }
-  A.hudT = (A.hudT || 0) - 1; if (A.hudT > 0) return; A.hudT = 10;
+  A.hudT = (A.hudT || 0) - 1; if (A.hudT > 0 || A.online) return; A.hudT = 10;
   const e = document.getElementById('h-net'); if (!e) return;
   const tr = G.W.track, pc = (r) => Math.round(clamp((r.car.fi - tr.startI) / (tr.finishI - tr.startI), 0, 1) * 100) + '%';
   const rows = [{ n: 'You', me: true, r: G.run }, ...A.cars.map((c) => ({ n: c.name, r: c.run }))].map((x) => Object.assign(x, { t: x.r.state === 'done' ? x.r.finishT : null, fi: x.r.car.fi }));
@@ -5322,12 +5356,13 @@ function loadStage(stageId, carId, paint, opts) {
         if (opts.net) setupNet(W, opts.net.slot); else netClear();
         G.ai = null; G._lapKey = null;
         if (opts.ai) { setupAi(W, opts.ai); G.ai.run_name = opts.ai.run; }
+        if (opts.net && opts.net.bots && opts.net.bots.length) setupNetAi(W, opts.net.bots, opts.net.ai);
         // circuit weather: one timeline for every car in the race (online: seeded by the room so all screens agree)
         G.wxTL = null; wx.wetTint = null;
         if (W.track.circuit) {
           const tl = makeWeather(opts.net ? wxSeedOf(NET.room) : (opts.wxSeed != null ? opts.wxSeed : (Math.random() * 4294967296) >>> 0));
           const runs = [G.run, G.run2].concat(G.ai ? G.ai.cars.map((c) => c.run) : []);
-          runs.forEach((r, i) => { if (r) { r.wx = tl; r.garage = opts.net ? opts.net.slot % PIT.garages : i % PIT.garages; } });
+          runs.forEach((r, i) => { if (r) { r.wx = tl; r.garage = (r.netSlot != null ? r.netSlot : opts.net ? opts.net.slot : i) % PIT.garages; } });
           if (G.ai) for (const c of G.ai.cars) { c.run.tyre = c.run.tyreNext = bestTyreFor(c.run); c.run.car.tg = tyreGrip(c.run); }
           G.wxTL = tl;
         } else for (const r of [G.run, G.run2]) if (r && TYRES[r.tyre].rain) { r.tyre = r.tyreNext = 'M'; r.car.tg = tyreGrip(r); }
@@ -5371,7 +5406,7 @@ function stepGame(dt) {
     if (G.attract && run.state === 'count') run.count = Math.min(run.count, 0.5);
     if (G.net) netHoldCount(run);
     stepRun(run, inp, G.net ? FXN : G.run2 ? FXD : FX);
-    if (G.net) netCollide(run.car);
+    if (G.net) { netCollide(run.car); if (G.ai) for (const c of G.ai.cars) netCollide(c.run.car, true); }
     if (G.ai) { aiStep(); aiCollide(); }
     if (G.run2) duelStep();
     if (G.attract && run.state === 'done' && run.doneT > 2.5) { G.run = makeRun(G.W, run.car.spec.id, 0); debris.length = 0; return; }
