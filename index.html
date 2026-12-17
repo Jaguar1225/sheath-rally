@@ -3518,6 +3518,7 @@ const UI = (() => {
   const bar = (title, back, extra) => '<div class="bar"><button class="back" data-a="' + back + '" aria-label="Back">' + ICON_BACK + '</button><h2>' + title + '</h2>' + (extra || '<div class="credits num">' + fmtCr(Save.d.credits) + '<small>CR</small></div>') + '</div>';
   const boardRows = (rows, timeFmt) => '<table class="board"><tbody>' + rows.map(r => '<tr class="' + (r.you ? 'you' : '') + '"><td>' + r.pos + '</td><td>' + (r.flag ? '<span class="fl">' + flagBand(r.flag) + '</span>' : '<span class="fl"><i style="background:#15171c"></i></span>') + r.name + '</td>' + timeFmt(r) + '</tr>').join('') + '</tbody></table>';
   const timeCells = (r) => '<td class="t">' + fmtTime(r.t) + '</td><td class="g">' + (r.gap > 0 ? '+' + r.gap.toFixed(2) : '') + '</td>';
+  const dnfCells = (r) => r.t == null ? '<td class="t">DNF</td><td class="g"></td>' : timeCells(r);
 
   const SCREENS = {
     title() {
@@ -3553,6 +3554,7 @@ const UI = (() => {
           '<div style="display:flex;flex-direction:column;gap:6px"><button class="btn go sm" data-a="drive" data-v="' + s.id + '">Drive</button><button class="btn sm" data-a="duel" data-v="' + s.id + '">2P duel</button>' + (NET.avail ? '<button class="btn sm" data-a="vsai" data-v="' + s.id + '">vs AI</button>' : '') + '</div></div>';
       });
       h += '</div><div style="display:flex;flex-direction:column;gap:10px"><button class="panel carpick" data-a="garage" data-v="rally"><canvas width="64" height="48" id="pickcar"></canvas><div style="text-align:left;flex:1"><b>' + car.name + '</b><span>Change car or paint</span></div>' + ICON_FWD.replace('<svg', '<svg width="18" height="18"') + '</button>' +
+        (aiStandings(c.id) ? '<div class="panel side"><h3>Standings vs AI · ' + aiStandings(c.id).n + ' of ' + c.stages.length + '</h3>' + boardRows(aiStandings(c.id).rows, timeCells) + '</div>' : '') +
         '<div class="panel side"><h3>Classification' + (rb ? (rb.complete ? '' : ' after ' + rb.done + ' of 3 stages') : '') + '</h3>' + (rb ? boardRows(rb.rows, timeCells) : '<p class="note">Seven rivals are waiting. Drive a stage to get on the board.</p>') +
         (rb && rb.complete ? '<p class="note">' + (rb.pos <= UNLOCK_POS ? (ci + 1 < COUNTRIES.length ? COUNTRIES[ci + 1].name + ' is open. ' : '') + 'Drive any stage again to improve your total.' : 'You need a top-' + UNLOCK_POS + ' finish to open ' + (COUNTRIES[ci + 1] ? COUNTRIES[ci + 1].name : 'the finale') + '. Improve any stage time.') + '</p>' : '') + '</div></div></div></div></div></section>';
       return h;
@@ -3613,7 +3615,7 @@ const UI = (() => {
           '<div style="display:flex;flex-direction:column;gap:6px"><button class="btn go sm" data-a="drive" data-v="' + s.id + '">Race</button><button class="btn sm" data-a="duel" data-v="' + s.id + '">2P duel</button>' + (NET.avail ? '<button class="btn sm" data-a="vsai" data-v="' + s.id + '">vs AI</button>' : '') + '</div></div>';
       });
       h += '</div><div style="display:flex;flex-direction:column;gap:10px"><button class="panel carpick" data-a="garage" data-v="circuits"><canvas width="64" height="48" id="pickcar"></canvas><div style="text-align:left;flex:1"><b>' + car.name + '</b><span>Change car or paint</span></div></button>' +
-        '<div class="panel side"><h3>Grand Prix standings' + (rb ? (rb.complete ? '' : ' after ' + rb.done + ' of ' + GP.stages.length) : '') + '</h3>' + (rb ? boardRows(rb.rows, timeCells) : '<p class="note">Race a circuit to get on the board. Totals add up over every circuit you have raced.</p>') + '</div></div></div></div></div></section>';
+        (aiStandings('gp') ? '<div class="panel side"><h3>Standings vs AI · ' + aiStandings('gp').n + ' of ' + GP.stages.length + '</h3>' + boardRows(aiStandings('gp').rows, timeCells) + '</div>' : '') + '<div class="panel side"><h3>Grand Prix standings' + (rb ? (rb.complete ? '' : ' after ' + rb.done + ' of ' + GP.stages.length) : '') + '</h3>' + (rb ? boardRows(rb.rows, timeCells) : '<p class="note">Race a circuit to get on the board. Totals add up over every circuit you have raced.</p>') + '</div></div></div></div></div></section>';
       return h;
     },
     online() {
@@ -3660,8 +3662,8 @@ const UI = (() => {
       const nextM = o.medal < 3 ? 'Next: ' + MEDAL_NAMES[o.medal + 1].toLowerCase() + ' at ' + fmtTime(mt[o.medal]) : 'Every medal on this stage is yours';
       const nxt = nextAfter(st);
       return '<section class="screen">' + bar('Stage complete', 'rally') + '<div class="scroll"><div class="wrap"><div class="plate rtime"><span class="pix">SS' + (st.si + 1) + ' · ' + st.name + ' · ' + c.name + '</span><div class="big">' + fmtTime(o.t) + '</div><div class="sub">' + medalChip + delta + '<span class="chip">P' + o.stagePos + ' of 8</span></div></div>' + news +
-        '<div class="res"><div class="panel side"><h3>Stage times</h3>' + boardRows(o.board, timeCells) + '</div><div style="display:flex;flex-direction:column;gap:10px"><div class="panel pay"><h3 class="pix" style="color:var(--mute);margin:0 0 4px;font-weight:400">Prize money</h3>' + o.pay.map(p => '<div><span>' + p[0] + '</span><span class="num">+' + fmtCr(p[1]) + '</span></div>').join('') + '<div><span>Total</span><span class="num">+' + fmtCr(o.credits) + ' CR</span></div></div><p class="note" style="margin:0">' + nextM + (G.run.penalty ? ' · includes ' + G.run.penalty + 's of penalties' : '') + '</p>' +
-        '<div class="acts">' + (o.champion || o.seasonDone ? '<button class="btn go" data-a="champ">Season finale</button>' : nxt ? '<button class="btn go" data-a="drive" data-v="' + nxt.id + '">Next stage<small>' + nxt.name + '</small></button>' : '<button class="btn go" data-a="rally" data-v="' + st.ci + '">Rally board</button>') + '<button class="btn" data-a="drive" data-v="' + st.id + '">Retry</button></div></div></div></div></div></section>';
+        '<div class="res"><div class="panel side"><h3>' + (o.vsAi ? 'Race against the AI' : 'Stage times') + '</h3>' + boardRows(o.board, o.vsAi ? dnfCells : timeCells) + (o.aiSeries ? '<h3 style="margin-top:14px">Standings vs AI · ' + (c.circuit ? GP.rally : c.rally) + ' · ' + o.aiSeries.n + ' of ' + o.aiSeries.total + '</h3>' + boardRows(o.aiSeries.rows, timeCells) : '') + '</div><div style="display:flex;flex-direction:column;gap:10px"><div class="panel pay"><h3 class="pix" style="color:var(--mute);margin:0 0 4px;font-weight:400">Prize money</h3>' + o.pay.map(p => '<div><span>' + p[0] + '</span><span class="num">+' + fmtCr(p[1]) + '</span></div>').join('') + '<div><span>Total</span><span class="num">+' + fmtCr(o.credits) + ' CR</span></div></div><p class="note" style="margin:0">' + nextM + (G.run.penalty ? ' · includes ' + G.run.penalty + 's of penalties' : '') + '</p>' +
+        '<div class="acts">' + (o.champion || o.seasonDone ? '<button class="btn go" data-a="champ">Season finale</button>' : nxt ? '<button class="btn go" data-a="' + (o.vsAi ? 'vsai' : 'drive') + '" data-v="' + nxt.id + '">Next stage<small>' + (o.vsAi ? 'vs AI · ' : '') + nxt.name + '</small></button>' : '<button class="btn go" data-a="rally" data-v="' + st.ci + '">Rally board</button>') + '<button class="btn" data-a="' + (o.vsAi ? 'vsai' : 'drive') + '" data-v="' + st.id + '">Retry' + (o.vsAi ? ' vs AI' : '') + '</button></div></div></div></div></div></section>';
     },
     champ() {
       const sb = seasonBoard(), win = sb.pos === 1;
@@ -3856,7 +3858,7 @@ const UI = (() => {
       c.fillStyle = '#ff5a1f'; c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.arc(inf.ox + (car.x - inf.m.x0) * inf.sc, inf.oy + (car.y - inf.m.y0) * inf.sc, 3.5, 0, TAU); c.fill(); c.stroke();
     }
     // results after a breath
-    if (run.state === 'done' && results && run.doneT > 1.7 && screen === '') { show('results', results); if (results.medal) Audio2.medal(results.medal); }
+    if (run.state === 'done' && results && run.doneT > 1.7 && screen === '' && aiAllDone()) { if (G.ai && !results.vsAi) aiResults(results); show('results', results); if (results.medal) Audio2.medal(results.medal); }
   };
   U.count = (n) => { const e = $('h-count'); e.hidden = false; e.textContent = n === 0 ? 'GO' : n; e.className = n === 0 ? 'go pop' : 'pop'; void e.offsetWidth; countT = n === 0 ? 0.9 : 1.2; };
   U.split = (run, i) => {
@@ -4897,6 +4899,52 @@ function wxHud(dt) {
     (bc ? '<div class="pix box">Box · ' + TYRES[bc.tyre].name + '</div>' : '<div class="pix" style="opacity:.6">B · box this lap</div>');
 }
 
+// ----- results of a race against the AI -----
+// When you finish first the AI cars still running are raced to the line in the background (a few frames), so the
+// stage table holds real times. Each rally (and the circuit series) keeps its own standings against that AI field,
+// added up over the stages raced against it; a car that does not finish gets the slowest time on that stage + 30 s.
+const AI_CAP = 90;                       // seconds after your finish before an AI car counts as not finished
+function aiAllDone() {
+  const A = G.ai; if (!A) return true;
+  return A.cars.every((c) => c.run.state === 'done' || c.dnf);
+}
+function aiFastForward(ms) {
+  const A = G.ai; if (!A || G.run.state !== 'done' || aiAllDone()) return;
+  const t0 = performance.now(), cap = G.run.finishT + AI_CAP;
+  while (performance.now() - t0 < ms && !aiAllDone()) {
+    for (let k = 0; k < 30; k++) { aiStep(); rlCollide(A.cars.map((c) => c.run)); }
+    for (const c of A.cars) if (c.run.state !== 'done' && c.run.t > cap) c.dnf = true;
+  }
+}
+function aiSeriesKey(st) { return st.country.circuit ? 'gp' : st.country.id; }
+function aiResults(o) {
+  const A = G.ai, st = G.W.stage;
+  const rows = [{ name: 'You', you: true, t: o.t }].concat(A.cars.map((c) => ({ name: c.name, t: c.run.state === 'done' ? c.run.finishT : null })));
+  rows.sort((a, b) => (a.t == null) - (b.t == null) || a.t - b.t);
+  rows.forEach((r, i) => { r.pos = i + 1; r.gap = r.t != null && rows[0].t != null ? r.t - rows[0].t : 0; });
+  o.board = rows; o.stagePos = rows.find((r) => r.you).pos; o.vsAi = true;
+  // standings against this AI field
+  const d = Save.d, key = aiSeriesKey(st), names = A.cars.map((c) => c.name).join('|');
+  d.aiSeries = d.aiSeries || {};
+  let ser = d.aiSeries[key];
+  if (!ser || ser.run !== A.run_name || ser.names !== names) ser = d.aiSeries[key] = { run: A.run_name, names, stages: {} };
+  ser.stages[st.id] = rows.reduce((m, r) => (m[r.you ? 'You' : r.name] = r.t, m), {});
+  Save.store();
+  o.aiSeries = aiStandings(key);
+}
+function aiStandings(key) {
+  const ser = Save.d.aiSeries && Save.d.aiSeries[key]; if (!ser) return null;
+  const tot = {}, ids = Object.keys(ser.stages);
+  for (const id of ids) {
+    const m = ser.stages[id], fin = Object.values(m).filter((t) => t != null), worst = fin.length ? Math.max(...fin) + 30 : 999;
+    for (const k in m) tot[k] = (tot[k] || 0) + (m[k] != null ? m[k] : worst);
+  }
+  const rows = Object.keys(tot).map((k) => ({ name: k, you: k === 'You', t: tot[k] })).sort((a, b) => a.t - b.t);
+  rows.forEach((r, i) => { r.pos = i + 1; r.gap = r.t - rows[0].t; });
+  const st = STAGE_BY_ID[ids[0]], total = st ? st.country.stages.length : ids.length;
+  return { rows, n: ids.length, total, run: ser.run };
+}
+
 // ==== 93_rl.js ====
 // The learned driver (sheath-rally/rl). Training runs this same code in Node (rl/game.js loads this file), so what the
 // policy saw while learning is exactly what it sees here. Keep rl/env.js's reward next to these if anything changes.
@@ -5335,7 +5383,7 @@ function stepGame(dt) {
   stepParticles(dt); stepDebris(dt);
   if (G.run2) duelCams(dt); else updateCam(run, dt, false);
   if (G.net) netFrame(dt);
-  if (G.ai) aiHud();
+  if (G.ai) { aiHud(); aiFastForward(10); }
   if (G.W.track.circuit && G.state === 'race') { lapHud(); wxHud(dt); }
   { const e = document.getElementById('h-wx'); if (e) { const on = !!G.wxTL && G.state === 'race' && !G.run2; if (e.hidden === on) e.hidden = !on; } }
   Audio2.update(run, dt, G);
