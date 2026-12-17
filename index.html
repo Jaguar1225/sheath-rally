@@ -4451,7 +4451,7 @@ const FX = {
   split(run, i) { if (G.attract) return; Audio2.chime(); if (hasUI) UI.split(run, i); },
   finish(run) { if (G.attract) return; Audio2.finish(); if (hasUI) UI.finish(run); },
   msg(t) { if (hasUI && !G.attract) UI.toast(t); },
-  pit(run, what) { if (G.attract || !hasUI) return; if (what === 'box') UI.toast('Pit box · brake to stop'); else if (what === 'start') { Audio2.knock(); UI.toast('Pit stop'); UI.haptic(30); } else { Audio2.buy(); UI.toast(TYRES[run.tyre].name + ' fitted'); } },
+  pit(run, what) { if (G.attract || !hasUI) return; if (what === 'box') UI.toast(run.tyreNext === run.tyre ? 'Pit boxes · stop with the brake held · Q to change compound' : 'Pit boxes · stop with the brake held for ' + TYRES[run.tyreNext].name); else if (what === 'start') { Audio2.knock(); UI.toast('Pit stop'); UI.haptic(30); } else { Audio2.buy(); UI.toast(TYRES[run.tyre].name + ' fitted'); } },
   gauge(run) { if (G.attract) return; Audio2.chime(); if (hasUI) UI.haptic(15); },
   boost(run, micro) { if (G.attract) return; Audio2.whoosh(); cam.shake = Math.min(1, cam.shake + (micro ? 0.08 : 0.22)); if (hasUI) UI.haptic(micro ? 10 : 25); },
 };
@@ -4661,16 +4661,16 @@ function inPitLane(tr, x, y) { const lx = pitX(tr, y); return lx != null && Math
 function pitStep(run, inp, fx) {
   const car = run.car, tr = run.W.track;
   const inLane = inPitLane(tr, car.x, car.y);
-  if (inLane !== !!run.inLane) { run.inLane = inLane; if (inLane && fx && fx.msg) fx.msg('Pit lane · limiter on'); }
-  if (inLane) {
-    // limiter: everywhere the lane runs beside the wall
-    const d = tr.circuit.line.y - car.y;
-    if (d > -PIT.in1 && d < PIT.out0 && car.speed > PIT.limit) { const k = PIT.limit / car.speed; car.vx *= k; car.vy *= k; car.boostT = 0; }
-  }
-  const g = inLane ? pitGarage(tr, car.x, car.y) : -1, lap = run.split;
-  const box = g >= 0 ? lap * 16 + g : -1;
+  const d = tr.circuit.line.y - car.y, walled = inLane && d > -PIT.in1 && d < PIT.out0;
+  // the message only where the lane has left the track (the entry and exit tapers cross the racing line)
+  if (walled !== !!run.inLane) { run.inLane = walled; if (walled && fx && fx.msg) fx.msg('Pit lane · limiter on'); }
+  if (walled && car.speed > PIT.limit) { const k = PIT.limit / car.speed; car.vx *= k; car.vy *= k; car.boostT = 0; }
+  // a stop anywhere along the row of garages counts, at the nearest one: stopping within a car length of a box
+  // from 80 km/h by hand was too fine, and a stop just past it did nothing
+  const rowD = d + PIT.g0, g = walled && rowD > -25 && rowD < (PIT.garages - 1) * PIT.gap + 25 ? clamp(Math.round(rowD / PIT.gap), 0, PIT.garages - 1) : -1, lap = run.split;
+  const box = g >= 0 ? lap * 16 : -1;
   if (box !== run.inBox) { run.inBox = box; if (box >= 0 && run.lastPitLap !== lap && fx && fx.pit) fx.pit(run, 'box'); }
-  if (box >= 0 && run.lastPitLap !== lap && car.speed < 9 && inp.brk > 0) { run.pitT = PIT_T; run.lastPitLap = lap; run.lastPit = box; car.vx = car.vy = car.w = 0; car.boostT = 0; if (fx && fx.pit) fx.pit(run, 'start'); return true; }
+  if (box >= 0 && run.lastPitLap !== lap && car.speed < 9 && inp.brk > 0) { run.pitT = PIT_T; run.lastPitLap = lap; run.lastPit = box + g; car.vx = car.vy = car.w = 0; car.boostT = 0; if (fx && fx.pit) fx.pit(run, 'start'); return true; }
   return false;
 }
 // props: nothing solid in the lane or where the wall goes; then the wall and the garages
@@ -4910,11 +4910,16 @@ function aiAllDone() {
 }
 function aiFastForward(ms) {
   const A = G.ai; if (!A || G.run.state !== 'done' || aiAllDone()) return;
-  const t0 = performance.now(), cap = G.run.finishT + AI_CAP;
+  // the cap counts steps after your finish, not the cars' own clocks (a car that never left the countdown or the reset
+  // state has a clock that does not move), and gives up after 4 s of waiting on screen whatever happens
+  const t0 = performance.now(), capN = AI_CAP * 60;
+  A.ffStart = A.ffStart || t0;
   while (performance.now() - t0 < ms && !aiAllDone()) {
     for (let k = 0; k < 30; k++) { aiStep(); rlCollide(A.cars.map((c) => c.run)); }
-    for (const c of A.cars) if (c.run.state !== 'done' && c.run.t > cap) c.dnf = true;
+    A.ffN = (A.ffN || 0) + 30;
+    if (A.ffN > capN) for (const c of A.cars) if (c.run.state !== 'done') c.dnf = true;
   }
+  if (performance.now() - A.ffStart > 4000) for (const c of A.cars) if (c.run.state !== 'done') c.dnf = true;
 }
 function aiSeriesKey(st) { return st.country.circuit ? 'gp' : st.country.id; }
 function aiResults(o) {
