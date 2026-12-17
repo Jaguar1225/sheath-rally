@@ -31,6 +31,10 @@ button:focus-visible,.swatch:focus-visible{outline:3px solid var(--sun);outline-
 .bar h2{font-family:var(--disp);font-weight:800;font-size:34px;line-height:1;margin:0;text-transform:uppercase;letter-spacing:.01em;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .back{width:44px;height:44px;display:grid;place-items:center;border:2px solid var(--line);border-radius:4px;flex:none}
 .back svg{width:18px;height:18px}
+.ups{margin-top:12px;display:flex;flex-direction:column;gap:6px}.ups .uph{font-size:10px;color:var(--mute);margin:0 0 2px}
+.up{display:flex;align-items:center;gap:10px}.up>div{flex:1;min-width:0}.up b{display:block;font-size:14px}.up span{display:block;font-size:11px;color:var(--mute)}
+.up .pips{display:flex;gap:3px}.up .pips em{width:10px;height:10px;border-radius:2px;background:rgba(255,255,255,.14)}.up .pips em.on{background:var(--sun)}
+.up .btn.sm{min-width:86px}.up .max{color:var(--sun);font-family:var(--pix);font-size:10px;min-width:86px;text-align:center}
 .credits{font-family:var(--disp);font-weight:800;font-size:24px;color:var(--sun);white-space:nowrap}
 .credits small{font-family:var(--pix);font-size:9px;color:var(--mute);margin-left:4px}
 .scroll{flex:1;min-height:0;overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;padding:6px var(--gr) calc(20px + var(--sb)) var(--gl)}
@@ -2322,8 +2326,9 @@ function stepCar(run, car, inp, dt, fx) {
   let lat = su.lat, trac = su.trac, drag = su.drag, bump = su.bump;
   if (S.shoulder) { lat *= 0.92; drag += 0.12; bump = Math.max(bump, 0.5); }
   if (su.dust) { lat *= sp.loose; trac = Math.min(1, trac * sp.loose); if (S.surf === SURF.rough || S.surf === SURF.sand) drag /= sp.loose; }
-  if (run.wet && !run.wx && S.surf === SURF.tarmac) { lat *= 0.84; trac *= 0.92; }
-  if (run.wet && S.surf === SURF.cobble) { lat *= 0.74; }
+  const tread = run.up && run.up.twet || 0;          // tread upgrade: a third of the rain penalty back per level
+  if (run.wet && !run.wx && S.surf === SURF.tarmac) { lat *= 0.84 + 0.053 * tread; trac *= 0.92 + 0.027 * tread; }
+  if (run.wet && S.surf === SURF.cobble) { lat *= 0.74 + 0.087 * tread; }
   { const tg = car.tg || 1; lat *= tg; trac *= 0.55 + 0.45 * tg; } // worn tyres hold less
   if (car.wetTrac != null) trac *= car.wetTrac;                     // circuits: tyre against how wet the track is (96_weather)
   car.water = S.water;
@@ -2347,11 +2352,11 @@ function stepCar(run, car, inp, dt, fx) {
       // like a real engine: full shove off the line, then the push falls away as speed builds and the air takes the rest, so the last quarter of the speed takes most of the time
       vf += (vf < 0 ? 150 : 150 * Math.min(1, 62 / Math.max(vf, 1)) * Math.max(0, 1 - r * r)) * sp.power * trac * car.thr * dt;
     }
-    if (boosting && run.state !== 'count' && vf > -10 && vf < maxV) vf += 120 * Math.min(1, trac + 0.25) * dt; // boost: a hard shove and a higher top speed
+    if (boosting && run.state !== 'count' && vf > -10 && vf < maxV) vf += 120 * (sp.boost || 1) * Math.min(1, trac + 0.25) * dt; // boost: a hard shove and a higher top speed
     if (car.brk > 0) {
       // the brakes bite over a fifth of a second, then slow the car at a rate the surface allows
       car.bite = Math.min(1, (car.bite || 0) + dt * 5);
-      if (vf > 6) vf = Math.max(0, vf - 135 * Math.min(1, lat + 0.2) * car.brk * car.bite * dt);
+      if (vf > 6) vf = Math.max(0, vf - 135 * (sp.brake || 1) * Math.min(1, lat + 0.2) * car.brk * car.bite * dt);
       else if (run.state === 'run' || run.state === 'free') vf = Math.max(-80, vf - 130 * trac * car.brk * dt);
     }
     if (!(car.brk > 0)) car.bite = 0;
@@ -2560,7 +2565,7 @@ const TYRE_ORDER = ['S', 'M', 'H'], TYRE_PICK = { v: 'M' };
 const ABRADE = [1.25, 1, 1, 0.8, 0.5, 0.35, 0.7, 1.15, 1, 1.1, 0.4]; // by surface id
 const BOOST_MAX = 2, BOOST_T = 1.3, PIT_T = 3.2;
 const PIT_INP = { steer: 0, thr: 0, brk: 1, hb: false, boost: false };
-function tyreGrip(run) { const c = TYRES[run.tyre], w = run.wear; return c.grip * (w > 0.4 ? 1 - (1 - w) * 0.12 : 0.928 - (0.4 - w) * 0.6); }
+function tyreGrip(run) { const c = TYRES[run.tyre], w = run.wear; return c.grip * (1 + 0.025 * (run.up && run.up.tgrip || 0)) * (w > 0.4 ? 1 - (1 - w) * 0.12 : 0.928 - (0.4 - w) * 0.6); }
 function stepExtras(run, inp, dt, fx) {
   if (typeof G !== 'undefined' && G.attract && G.run === run) return;
   const car = run.car, tr = run.W.track;
@@ -2573,7 +2578,7 @@ function stepExtras(run, inp, dt, fx) {
   if (tr.circuit) { if (pitStep(run, inp, fx)) return; }
   else for (let j = 0; j < tr.splits.length; j++) if (Math.abs(car.fi - tr.splits[j]) < 7) { box = j; break; }
   if (!tr.circuit && box !== run.inBox) { run.inBox = box; if (box >= 0 && box !== run.lastPit && fx && fx.pit) fx.pit(run, 'box'); }
-  if (!tr.circuit && box >= 0 && box !== run.lastPit && car.speed < 9 && inp.brk > 0) { run.pitT = PIT_T; run.lastPit = box; car.vx = car.vy = car.w = 0; car.boostT = 0; if (fx && fx.pit) fx.pit(run, 'start'); return; }
+  if (!tr.circuit && box >= 0 && box !== run.lastPit && car.speed < 9 && inp.brk > 0) { run.pitT = pitStopTime(run); run.lastPit = box; car.vx = car.vy = car.w = 0; car.boostT = 0; if (fx && fx.pit) fx.pit(run, 'start'); return; }
   // tyre wear
   const sf = clamp(car.speed / 260, 0, 1), slf = clamp((car.slip - 10) / 60, 0, 1);
   if (!car.air && car.speed > 4) run.wear = Math.max(0, run.wear - TYRES[run.tyre].wear * (run.wx ? tyreWetWear(run.tyre, wxAt(run).wet) : 1) * (ABRADE[car.surf] || 1) * (0.0015 + 0.004 * sf + 0.02 * slf + (car.hb ? 0.006 : 0)) * dt);
@@ -2582,7 +2587,7 @@ function stepExtras(run, inp, dt, fx) {
   const drifting = !car.air && car.on && car.speed > 55 && car.slip > (run.driftHold > 0 ? 14 : 22);
   if (drifting) {
     run.driftHold += dt;
-    if (run.boostN < BOOST_MAX) { run.gauge += dt * (0.22 + 0.5 * slf) * (car.hb ? 1.25 : 1); if (run.gauge >= 1) { run.gauge = 0; run.boostN++; if (fx && fx.gauge) fx.gauge(run); } }
+    if (run.boostN < BOOST_MAX) { run.gauge += dt * (0.22 + 0.5 * slf) * (car.hb ? 1.25 : 1) * (car.spec.turbo || 1); if (run.gauge >= 1) { run.gauge = 0; run.boostN++; if (fx && fx.gauge) fx.gauge(run); } }
   } else {
     if (run.driftHold > 0.6 && car.thr > 0 && car.boostT <= 0) { car.boostT = 0.35; run.micro++; if (fx && fx.boost) fx.boost(run, true); }
     run.driftHold = 0;
@@ -2947,6 +2952,7 @@ function renderFrame(G, dt) {
   const csx = scrX(car.x, car.y), csy = scrY(car.x, car.y);
   _item[n] = -1; _dx[n] = csx; _dy[n] = csy; _key[n] = csy + 3; _ord[n] = n; n++;
   if (G.others) for (let j = 0; j < G.others.length; j++) { const oc = G.others[j]; _item[n] = -1000 - j; _dx[n] = scrX(oc.x, oc.y); _dy[n] = scrY(oc.x, oc.y); _key[n] = _dy[n] + 3; _ord[n] = n; n++; }
+  if (G.crew) for (let j = 0; j < G.crew.length; j++) { const oc = G.crew[j]; _item[n] = -1000000 - j; _dx[n] = scrX(oc.x, oc.y); _dy[n] = scrY(oc.x, oc.y); _key[n] = _dy[n] + 2; _ord[n] = n; n++; }
   if (G.ghost) { const g = G.ghost; _item[n] = -2; _dx[n] = scrX(g.x, g.y); _dy[n] = scrY(g.x, g.y); _key[n] = _dy[n] + 3; _ord[n] = n; n++; }
   for (let i = 0; i < debris.length; i++) { const d = debris[i]; _item[n] = -3 - i; _dx[n] = scrX(d.x, d.y); _dy[n] = scrY(d.x, d.y); _key[n] = _dy[n]; _ord[n] = n; n++; }
   _ord.length = n;
@@ -2984,6 +2990,9 @@ function renderFrame(G, dt) {
       ctx.globalAlpha = 0.42;
       drawStackLive(ctx, g.model, _dx[i], _dy[i], g.a + cam.phi, { outline: false });
       ctx.globalAlpha = 1;
+    } else if (o <= -1000000) {
+      const oc = G.crew[-1000000 - o];
+      drawStackLive(ctx, oc.model, _dx[i], _dy[i], oc.a + cam.phi, {});
     } else if (o <= -1000) {
       const oc = G.others[-1000 - o]; if (oc.sink > 0.2) continue;
       drawStackLive(ctx, oc.model, _dx[i], _dy[i] - oc.z, oc.a + cam.phi, { roll: oc.roll, pitch: oc.pitch, spread: 1 - oc.squash * 0.25 });
@@ -3389,6 +3398,7 @@ function stageBoard(stage, myT) {
 }
 // classification over the stages of a rally the player has finished
 function rallyBoard(country) {
+  if (!country) return null;                // past the last rally (the circuits sit there): no classification
   const best = Save.d.best, done = country.stages.filter(s => best[s.id]);
   if (!done.length) return null;
   const rows = RIVALS.map((r, i) => ({ name: r.name, flag: r.flag, t: done.reduce((a, s) => a + rivalTime(s, i), 0) }));
@@ -3515,6 +3525,14 @@ const UI = (() => {
     if (first && !touchMode) first.focus({ preventScroll: true });
     Audio2.music(name !== 'pause');
   }
+  const upPanel = () => {
+    const L = upLevels();
+    return '<div class="ups"><div class="pix uph">Upgrades · every car you own</div>' + UPGRADES.map((u) => {
+      const lv = L[u.id] || 0, price = u.price[lv], can = lv < UP_MAX && Save.d.credits >= price;
+      return '<div class="up"><div><b>' + u.name + '</b><span>' + u.what + '</span></div><i class="pips">' + [0, 1, 2].map((k) => '<em class="' + (k < lv ? 'on' : '') + '"></em>').join('') + '</i>' +
+        (lv >= UP_MAX ? '<span class="max">Max</span>' : '<button class="btn sm" data-a="upbuy" data-v="' + u.id + '"' + (can ? '' : ' disabled') + '>' + fmtCr(price) + '</button>') + '</div>';
+    }).join('') + '</div>';
+  };
   const bar = (title, back, extra) => '<div class="bar"><button class="back" data-a="' + back + '" aria-label="Back">' + ICON_BACK + '</button><h2>' + title + '</h2>' + (extra || '<div class="credits num">' + fmtCr(Save.d.credits) + '<small>CR</small></div>') + '</div>';
   const boardRows = (rows, timeFmt) => '<table class="board"><tbody>' + rows.map(r => '<tr class="' + (r.you ? 'you' : '') + '"><td>' + r.pos + '</td><td>' + (r.flag ? '<span class="fl">' + flagBand(r.flag) + '</span>' : '<span class="fl"><i style="background:#15171c"></i></span>') + r.name + '</td>' + timeFmt(r) + '</tr>').join('') + '</tbody></table>';
   const timeCells = (r) => '<td class="t">' + fmtTime(r.t) + '</td><td class="g">' + (r.gap > 0 ? '+' + r.gap.toFixed(2) : '') + '</td>';
@@ -3567,8 +3585,10 @@ const UI = (() => {
         '<div class="ginfo"><span class="pix" style="color:var(--hot)">' + (garageIdx + 1) + ' / ' + CARS.length + ' · ' + ({ fwd: 'Front-wheel drive', rwd: 'Rear-wheel drive', awd: 'All-wheel drive' })[c.drive] + '</span><h3>' + c.name + '</h3><p>' + c.tag + '</p>' +
         st('Power', (c.power - 0.7) / 0.55) + st('Top speed', (c.top - 0.75) / 0.38) + st('Grip', (c.grip - 0.85) / 0.25) + st('Steering', (c.steer - 0.85) / 0.3) + st('Loose ground', (c.loose - 0.85) / 0.47) +
         '<div class="sw">' + c.paints.map((pt, i) => '<button class="swatch' + (i === p ? ' on' : '') + '" data-a="paint" data-v="' + i + '" aria-label="Paint ' + (i + 1) + '" style="background:' + cssCol(pt.body) + '"><i style="background:' + cssCol(pt.acc) + '"></i></button>').join('') + '</div>' +
+        upPanel() +
         '<div class="acts">' + (owned ? '<button class="btn go" data-a="gselect"' + (cur ? ' disabled' : '') + '>' + (cur ? 'Your car' : 'Drive this car') + '</button>' : '<button class="btn go" data-a="gbuy"' + (Save.d.credits >= c.price ? '' : ' disabled') + '>Buy<small>' + fmtCr(c.price) + ' credits' + (Save.d.credits >= c.price ? '' : ' · ' + fmtCr(c.price - Save.d.credits) + ' short') + '</small></button>') + '</div></div></div></div></div></section>';
     },
+    // (the upgrades list sits under the car's stats)
     settings(from) {
       if (from) settingsFrom = from;
       const s = set(), seg = (key, opts) => '<div class="seg">' + opts.map(o => '<button data-a="set" data-k="' + key + '" data-v="' + o[0] + '" class="' + (String(s[key]) === String(o[0]) ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div>';
@@ -3636,12 +3656,13 @@ const UI = (() => {
       const allReady = v.players.every(p => p.ready);
       const ctl = v.is_host
         ? '<div class="row"><button class="btn sm" data-a="nstage" data-v="-1">Prev stage</button><button class="btn sm" data-a="nstage" data-v="1">Next stage</button></div>' +
+          '<div class="row"><button class="btn sm" data-a="nups">' + (v.upgrades ? 'Upgrades: allowed' : 'Upgrades: stock cars') + '</button></div>' +
           '<div class="row"><button class="btn sm" data-a="naiadd"' + (v.players.length >= 8 ? ' disabled' : '') + '>Add AI</button><button class="btn sm" data-a="nairm"' + (v.players.some(p => p.mine) ? '' : ' disabled') + '>Remove AI</button></div>' +
           '<button class="btn go" data-a="nstart"' + (allReady ? '' : ' disabled') + '>Start<small>' + (allReady ? v.players.length + ' driver' + (v.players.length > 1 ? 's' : '') : 'Waiting for everyone to be ready') + '</small></button>'
         : '<button class="btn go" data-a="nready">' + (me.ready ? 'Not ready' : 'Ready') + '<small>The host starts the race</small></button>';
       return '<section class="screen">' + bar(E(v.name), 'nleave', '<span></span>') + '<div class="scroll"><div class="wrap"><div class="res"><div style="display:flex;flex-direction:column;gap:10px">' +
         '<div class="panel nstage"><canvas width="120" height="120" data-mini="' + st.id + '"></canvas><div><span class="pix ss">' + st.country.rally + ' · SS' + (st.si + 1) + ' · ' + kmOf(miniOf(st).len).toFixed(1) + ' km</span><b style="display:block;font-size:20px">' + st.name + '</b><div class="note">' + TOD_NAME[st.tod] + ' · ' + WX_NAME[st.weather] + '</div></div></div>' + ctl + '</div>' +
-        '<div class="panel side"><h3>Drivers ' + v.players.length + ' / 8</h3><table class="board"><tbody>' + rows + '</tbody></table><p class="note">Your car: ' + CAR_BY_ID[me.car || Save.d.car].name + '. Leave and change it in the Garage if you want another.</p></div></div></div></div></section>';
+        '<div class="panel side"><h3>Drivers ' + v.players.length + ' / 8</h3><table class="board"><tbody>' + rows + '</tbody></table><p class="note">Your car: ' + CAR_BY_ID[me.car || Save.d.car].name + '. Leave and change it in the Garage if you want another. ' + (v.upgrades ? 'Bought upgrades count in this room.' : 'Everybody races stock: upgrades are off in this room.') + '</p></div></div></div></div></section>';
     },
     npause() {
       const st = G.W.stage;
@@ -3698,6 +3719,8 @@ const UI = (() => {
       case 'gnext': Audio2.click(); garageIdx = (garageIdx + 1) % CARS.length; show('garage'); break;
       case 'paint': Audio2.click(); Save.d.paint[CARS[garageIdx].id] = +v; Save.store(); show('garage'); break;
       case 'gselect': Audio2.click(); Save.d.car = CARS[garageIdx].id; Save.store(); show('garage'); break;
+      case 'upbuy': { const u = UPGRADES.find((x) => x.id === v), L = Save.d.up = Save.d.up || {}, lv = L[v] || 0;
+        if (u && lv < UP_MAX && Save.d.credits >= u.price[lv]) { Save.d.credits -= u.price[lv]; L[v] = lv + 1; Save.store(); Audio2.buy(); toast(u.name + ' level ' + (lv + 1)); show('garage'); } else Audio2.deny(); } break;
       case 'gbuy': { const c = CARS[garageIdx]; if (Save.d.credits >= c.price) { Save.d.credits -= c.price; Save.d.owned[c.id] = 1; Save.d.car = c.id; Save.store(); Audio2.buy(); show('garage'); } else Audio2.deny(); } break;
       case 'settings': Audio2.click(); confirmReset = false; show('settings', v || 'title'); break;
       case 'set': {
@@ -3718,6 +3741,7 @@ const UI = (() => {
       case 'nready': Audio2.click(); NET.call('ready', { ready: !(NET.view.players.find(p => p.me) || {}).ready }); break;
       case 'nstage': { Audio2.click(); const i = STAGES.findIndex(s => s.id === NET.view.stage); NET.call('stage', { stage: STAGES[(i + +v + STAGES.length) % STAGES.length].id }); } break;
       case 'nstart': Audio2.click(); NET.call('start'); break;
+      case 'nups': Audio2.click(); NET.call('upgrades', { on: !NET.view.upgrades }); break;
       case 'naiadd': Audio2.click(); NET.call('ai', {}); break;
       case 'nairm': Audio2.click(); NET.call('ai', { remove: true }); break;
       case 'nleave': Audio2.back(); NET.leave(); show('online'); NET.refreshLobby(); break;
@@ -4455,7 +4479,7 @@ const FX = {
   split(run, i) { if (G.attract) return; Audio2.chime(); if (hasUI) UI.split(run, i); },
   finish(run) { if (G.attract) return; Audio2.finish(); if (hasUI) UI.finish(run); },
   msg(t) { if (hasUI && !G.attract) UI.toast(t); },
-  pit(run, what) { if (G.attract || !hasUI) return; if (what === 'box') UI.toast(run.tyreNext === run.tyre ? 'Pit boxes · stop with the brake held · Q to change compound' : 'Pit boxes · stop with the brake held for ' + TYRES[run.tyreNext].name); else if (what === 'start') { Audio2.knock(); UI.toast('Pit stop'); UI.haptic(30); } else { Audio2.buy(); UI.toast(TYRES[run.tyre].name + ' fitted'); } },
+  pit(run, what) { if (G.attract || !hasUI) return; if (what === 'box') UI.toast(run.tyreNext === run.tyre ? 'Pit boxes · stop with the brake held · Q to change compound' : 'Pit boxes · stop with the brake held for ' + TYRES[run.tyreNext].name); else if (what === 'start') { Audio2.knock(); UI.toast(run.pitSlip > 0 ? 'Pit crew · wheel nut stuck +' + run.pitSlip.toFixed(1) + ' s' : 'Pit crew on the car · ' + run.pitT.toFixed(1) + ' s'); UI.haptic(30); } else { Audio2.buy(); UI.toast(TYRES[run.tyre].name + ' fitted'); } },
   gauge(run) { if (G.attract) return; Audio2.chime(); if (hasUI) UI.haptic(15); },
   boost(run, micro) { if (G.attract) return; Audio2.whoosh(); cam.shake = Math.min(1, cam.shake + (micro ? 0.08 : 0.22)); if (hasUI) UI.haptic(micro ? 10 : 25); },
 };
@@ -4674,7 +4698,7 @@ function pitStep(run, inp, fx) {
   const rowD = d + PIT.g0, g = walled && rowD > -25 && rowD < (PIT.garages - 1) * PIT.gap + 25 ? clamp(Math.round(rowD / PIT.gap), 0, PIT.garages - 1) : -1, lap = run.split;
   const box = g >= 0 ? lap * 16 : -1;
   if (box !== run.inBox) { run.inBox = box; if (box >= 0 && run.lastPitLap !== lap && fx && fx.pit) fx.pit(run, 'box'); }
-  if (box >= 0 && run.lastPitLap !== lap && car.speed < 9 && inp.brk > 0) { run.pitT = PIT_T; run.lastPitLap = lap; run.lastPit = box + g; car.vx = car.vy = car.w = 0; car.boostT = 0; if (fx && fx.pit) fx.pit(run, 'start'); return true; }
+  if (box >= 0 && run.lastPitLap !== lap && car.speed < 9 && inp.brk > 0) { run.pitT = pitStopTime(run); run.lastPitLap = lap; run.lastPit = box + g; car.vx = car.vy = car.w = 0; car.boostT = 0; if (fx && fx.pit) fx.pit(run, 'start'); return true; }
   return false;
 }
 // props: nothing solid in the lane or where the wall goes; then the wall and the garages
@@ -4780,7 +4804,10 @@ function tyreWetWear(t, w) { return t === 'W' ? (w < 0.35 ? 1 + 2 * (0.35 - w) /
   const base = tyreGrip;
   tyreGrip = function (run) {
     if (!run.wx) return base(run);
-    const w = run.wear, now = wxAt(run), wg = tyreWetGrip(run.tyre, now.wet);
+    const w = run.wear, now = wxAt(run), u = run.up || {};
+    let wg = tyreWetGrip(run.tyre, now.wet);
+    if (u.twet && now.wet > 0.02) wg += Math.max(0, 0.97 - wg) * 0.12 * u.twet * Math.min(1, now.wet / 0.3);   // tread: some of what the water takes, back
+    wg *= 1 + 0.025 * (u.tgrip || 0);
     run.car.wetTrac = Math.pow(Math.min(1, wg / 0.97), 1.6);
     return wg * (w > 0.4 ? 1 - (1 - w) * 0.12 : 0.928 - (0.4 - w) * 0.6);
   };
@@ -4863,13 +4890,39 @@ function pitPilot(run, inp) {
   if (run.pitT > 0) { bc.state = 'stopped'; return; }
   if (bc.state === 'stopped') bc.state = 'out';
   if (d > PIT.out1 + 30 || !nearLine) { run.boxCall = null; return; }
-  const gd = -PIT.g0 + bc.garage * PIT.gap, rem = gd - d;
-  if (bc.state === 'in' && rem < -12) bc.state = 'out';      // ran past the box: no stop this time
+  // any box along the row will do (pitStep takes the nearest): aim for the first one the car can still stop at, so
+  // the early boxes do not get overrun by a car coming in fast, and a car bumped past its box stops further down
+  const v = car.speed, need = v * v / (2 * 90) + 8;
+  let gd = -PIT.g0 + (PIT.garages - 1) * PIT.gap;
+  for (let k = 0; k < PIT.garages; k++) { const dk = -PIT.g0 + k * PIT.gap; if (dk - d >= need) { gd = dk; break; } }
+  // the box is chosen once, where the lane leaves the track, and moved down only when the car can no longer stop there
+  if (bc.state === 'in' && !bc.aim && d > -PIT.in1 - 40) bc.aim = Math.max(gd, -PIT.g0 + Math.min(bc.garage, PIT.garages - 1) * PIT.gap);
+  if (bc.state === 'in' && bc.aim && bc.aim - d < v * v / (2 * 130)) bc.aim = Math.max(bc.aim, gd);
+  const rem = (bc.state === 'in' && bc.aim ? bc.aim : gd) - d;
+  if (bc.state === 'in' && rem < -20) bc.state = 'out';      // past the last box: no stop this time
+  // knocked out of the lane against a wall and grinding: hand the car back rather than scrape along it
+  bc.stuckT = v < 20 && !inPitLane(tr, car.x, car.y) ? (bc.stuckT || 0) + DT : 0;
+  if (bc.stuckT > 1.5) { run.boxCall = null; return; }
+  // held up behind a car stopped in its box: stop here, the row counts
+  if (bc.state === 'in' && rem > 4) {
+    const rowD = d + PIT.g0, inRow = rowD > -20 && rowD < (PIT.garages - 1) * PIT.gap + 20;
+    bc.slowT = inRow && v < 10 ? (bc.slowT || 0) + DT : 0;
+    if (bc.slowT > 0.35) { inp.thr = 0; inp.brk = 1; inp.hb = false; inp.boost = false; return; }
+  }
   const ty = car.y - 46, lx = pitX(tr, ty), tx = lx == null ? C.line.x : lx;
   inp.steer = clamp(angDiff(Math.atan2(ty - car.y, tx - car.x), car.a) * 2.6, -1, 1);
   let vt = PIT.limit - 8;
   // the car brakes at about 110 px/s² on tarmac: plan the stop at 90 so it is in the box, not past it
   if (bc.state === 'in') vt = Math.min(vt, Math.sqrt(2 * 90 * Math.max(0, rem)));
+  // keep off the car in front in the lane (when the whole field boxes on the same lap after a shower)
+  if (run.field) {
+    const ca = Math.cos(car.a), sa = Math.sin(car.a);
+    for (const o of run.field) {
+      if (o === run || !o || !o.car) continue;
+      const rx = o.car.x - car.x, ry = o.car.y - car.y, ahead = rx * ca + ry * sa, side = -rx * sa + ry * ca;
+      if (ahead > 0 && ahead < 170 && Math.abs(side) < 17) vt = Math.min(vt, Math.sqrt(2 * 90 * Math.max(0, ahead - 34)));
+    }
+  }
   inp.hb = false; inp.boost = false;
   if (bc.state === 'in' && rem < 4) { inp.thr = 0; inp.brk = 1; return; }
   inp.thr = car.speed < vt - 3 ? 1 : 0; inp.brk = car.speed > vt + 3 ? 1 : 0;
@@ -4952,6 +5005,56 @@ function aiStandings(key) {
   rows.forEach((r, i) => { r.pos = i + 1; r.gap = r.t - rows[0].t; });
   const st = STAGE_BY_ID[ids[0]], total = st ? st.country.stages.length : ids.length;
   return { rows, n: ids.length, total, run: ser.run };
+}
+
+// ==== 97_upgrades.js ====
+// Parts and the pit crew, bought in the Garage with credits. Levels are the player's, on every car they own.
+// They count solo, against the AI, and online where the host allows them; AI cars and duels run stock.
+const UPGRADES = [
+  { id: 'engine', name: 'Engine', what: 'Acceleration +5% and top speed +3% a level', price: [2500, 6000, 12000] },
+  { id: 'brakes', name: 'Brakes', what: 'Stopping power +12% a level', price: [1500, 4000, 8000] },
+  { id: 'susp', name: 'Suspension', what: 'Grip +3% and loose ground +4% a level', price: [2000, 5000, 10000] },
+  { id: 'turbo', name: 'Gearbox and turbo', what: 'Boost fills 20% faster and shoves 10% harder a level', price: [2000, 5000, 10000] },
+  { id: 'tgrip', name: 'Tyre compound', what: 'Grip +2.5% a level on every tyre', price: [1500, 4000, 9000] },
+  { id: 'twet', name: 'Tyre tread', what: 'Wins back part of the grip that water takes', price: [1200, 3500, 7000] },
+  { id: 'crew', name: 'Pit crew training', what: 'Average stop 4.0 s, 0.4 s shorter a level', price: [2000, 5000, 10000] },
+  { id: 'drill', name: 'Pit crew drills', what: 'Fumbled wheel nut: 16% of stops, 4.5 points fewer a level', price: [1500, 4000, 8000] },
+];
+const UP_MAX = 3;
+function upLevels() { return (typeof Save !== 'undefined' && Save.d && Save.d.up) || {}; }
+function upSpec(base, L) {
+  const s = Object.create(base), e = L.engine || 0, su = L.susp || 0, tb = L.turbo || 0;
+  s.power = base.power * (1 + 0.05 * e); s.top = base.top * (1 + 0.03 * e);
+  s.grip = base.grip * (1 + 0.03 * su); s.loose = base.loose * (1 + 0.04 * su);
+  s.brake = 1 + 0.12 * (L.brakes || 0); s.turbo = 1 + 0.2 * tb; s.boost = 1 + 0.1 * tb;
+  return s;
+}
+function applyUpgrades(run, L) {
+  if (!L || !Object.values(L).some((v) => v > 0)) return;
+  run.up = Object.assign({}, L); run.car.spec = upSpec(run.car.spec, L);
+}
+// one stop: about mean ± 0.6 s, and now and then a wheel nut that will not come off. Without levels (the AI) a
+// crew at level 1 of both.
+function pitStopTime(run) {
+  const u = run.up || { crew: 1, drill: 1 }, sp = u.crew || 0, dr = u.drill || 0;
+  let t = 4.0 - 0.4 * sp + (Math.random() * 2 - 1) * 0.6;
+  run.pitSlip = Math.random() < 0.16 - 0.045 * dr ? 1.5 + Math.random() * 2.5 : 0;
+  return Math.max(1.8, t) + run.pitSlip;
+}
+// the crew comes out to the car for the stop: four on the wheels and one with the lollipop in front
+const CREW_AT = [[10, 11], [10, -11], [-10, 11], [-10, -11], [26, 0]];
+function crewFrame() {
+  const runs = [G.run, G.run2].concat(G.ai ? G.ai.cars.map((c) => c.run) : []);
+  const out = [];
+  for (const r of runs) {
+    if (!r || !(r.pitT > 0)) continue;
+    const c = r.car, ca = Math.cos(c.a), sa = Math.sin(c.a), wave = (performance.now() / 180 | 0) & 1;
+    CREW_AT.forEach(([f, l], i) => {
+      const lol = i === 4, k = 'p' + ((i + (r.garage || 0)) % 8) + (lol || (wave ^ (i & 1)) ? 'b' : 'a');
+      out.push({ x: c.x + ca * f - sa * l, y: c.y + sa * f + ca * l, a: lol ? c.a + Math.PI : c.a + (l > 0 ? -Math.PI / 2 : Math.PI / 2), model: getModel(lol ? 'marshal_b' : k, G.W.night) });
+    });
+  }
+  G.crew = out.length ? out : null;
 }
 
 // ==== 93_rl.js ====
@@ -5119,7 +5222,7 @@ NET.beginRace = function () {
   for (const p of v.players) NET.names[p.slot] = p.user;
   // keep the seat while the stage loads (slow machines can take a while)
   const ka = setInterval(() => { if (!NET.racing || G.net) { clearInterval(ka); return; } NET.api('rooms/' + v.id + '/state', {}).catch(() => { }); }, 4000);
-  const bots = v.players.filter((p) => p.mine), go = (ai) => UI.startStage(v.stage, false, { slot: v.me, car: me.car, paint: me.paint, bots, ai });
+  const bots = v.players.filter((p) => p.mine), go = (ai) => UI.startStage(v.stage, false, { slot: v.me, car: me.car, paint: me.paint, bots, ai, upgrades: !!v.upgrades });
   if (!bots.length) return go(null);
   NET.ai(v.stage).then(go, () => { if (hasUI) UI.toast('No learned AI for this stage: rule bots drive the AI seats'); go(null); });
 };
@@ -5138,6 +5241,7 @@ function setupNetAi(W, bots, ai) {
       obs: new Float32Array(Math.max(RL_RACE_N, pol && pol.obs_n || RL_OBS_N)), tag: null });
     NET.cars.push(r.car);                    // drawn with the others; netFrame and netTags skip local cars
   });
+  for (const r of all) r.field = all;
   G.ai = { cars, all, k: 0, name: cars[0].name, run: cars[0].run, pol: cars[0].pol, src: ai, online: true };
 }
 // put the cars on a two-wide grid behind the line, in slot order
@@ -5274,6 +5378,7 @@ function setupAi(W, ai) {
   const seat = all.slice();
   for (let i = seat.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [seat[i], seat[j]] = [seat[j], seat[i]]; }
   rlGrid(W, seat);
+  for (const r of all) r.field = all;
   G.ai = { cars, all, k: 0, name: ai.names[0], run: cars[0].run, pol: ai.policies[0], src: ai };
   G.others = cars.map((c) => c.run.car);
 }
@@ -5353,6 +5458,7 @@ function loadStage(stageId, carId, paint, opts) {
         if (G.W && G.W !== W) for (const ch of G.W.chunks.values()) ch.cv.width = 0;
         G.W = W; G.run = makeRun(W, carId, paint, opts.mode); G.run2 = null;
         if (opts.duel) setupDuel(W, carId, paint);
+        else if (!opts.net || opts.net.upgrades) applyUpgrades(G.run, upLevels());
         if (opts.net) setupNet(W, opts.net.slot); else netClear();
         G.ai = null; G._lapKey = null;
         if (opts.ai) { setupAi(W, opts.ai); G.ai.run_name = opts.ai.run; }
@@ -5424,6 +5530,7 @@ function stepGame(dt) {
   if (G.run2) duelCams(dt); else updateCam(run, dt, false);
   if (G.net) netFrame(dt);
   if (G.ai) { aiHud(); aiFastForward(10); }
+  crewFrame();
   if (G.W.track.circuit && G.state === 'race') { lapHud(); wxHud(dt); }
   { const e = document.getElementById('h-wx'); if (e) { const on = !!G.wxTL && G.state === 'race' && !G.run2; if (e.hidden === on) e.hidden = !on; } }
   Audio2.update(run, dt, G);

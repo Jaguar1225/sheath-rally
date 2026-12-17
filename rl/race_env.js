@@ -47,7 +47,7 @@ class RaceEnv {
     if (W.track.circuit) {
       // one sky for the whole race; eval races pass a fixed weather seed so evaluations compare
       const tl = g.makeWeather(this.o.wxSeed != null ? this.o.wxSeed : (this.rng() * 4294967296) >>> 0);
-      this.runs.forEach((r, s) => { r.wx = tl; r.garage = s % 8; });
+      this.runs.forEach((r, s) => { r.wx = tl; r.garage = s % 8; r.field = this.runs; });   // field: the pit assist keeps off the car ahead
       // a race that starts mid-lap (random start) is also mid-race: the clock and lap count move on accordingly
       if (!this.full) { const t0 = this.rng() * 90; this.runs.forEach((r) => { r.t = t0; r.split = Math.floor((r.car.fi - tr.startI) / tr.circuit.L); r.wear = Math.max(0.2, 1 - this.rng() * 0.7); }); }
       this.runs.forEach((r) => { r.tyre = r.tyreNext = g.bestTyreFor(r); r.car.tg = g.tyreGrip(r); });
