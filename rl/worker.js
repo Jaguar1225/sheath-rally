@@ -16,6 +16,15 @@ let envs = [], races = null;   // solo: envs, one car each. race: races, `learne
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const r4 = (v) => Math.round(v * 1e4) / 1e4;
 const arr = (o) => Array.from(o, r4);
+// step traffic in binary: observations go out as one base64 float32 block ("ob") and actions may come in the same way ("act", with "an"
+// numbers per row). Parsing ~36,000 numbers of JSON per step was most of what kept train.py on one core while the workers waited.
+const packObs = (rows) => { const n = rows.length ? rows[0].length : 0, f = new Float32Array(rows.length * n); rows.forEach((o, i) => f.set(o, i * n)); return Buffer.from(f.buffer).toString('base64'); };
+const unpackAct = (m) => {
+  if (!m.act) return m.actions;
+  const b = Buffer.from(m.act, 'base64'), f = new Float32Array(b.buffer, b.byteOffset, b.length / 4), rows = [];
+  for (let i = 0; i < f.length; i += m.an) rows.push(Array.from(f.subarray(i, i + m.an)));
+  return rows;
+};
 
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   let m;
@@ -32,16 +41,17 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     } else if (m.cmd === 'reset' && races) {
       out({ obs: races.flatMap((r) => r.reset().map(arr)) });
     } else if (m.cmd === 'step' && races) {
+      m.actions = unpackAct(m);
       const obs = [], rew = [], done = [], info = [];
       let k = 0;
       for (const r of races) {
         const n = r.o.learners, s = r.step(m.actions.slice(k, k + n)); k += n;
         if (s.done) {
           const fresh = r.reset();
-          s.obs.forEach((o, i) => { rew.push(r4(s.rew[i])); done.push(true); info.push(Object.assign({ final_obs: arr(o) }, s.info[i])); obs.push(arr(fresh[i])); });
-        } else s.obs.forEach((o, i) => { rew.push(r4(s.rew[i])); done.push(false); info.push(null); obs.push(arr(o)); });
+          s.obs.forEach((o, i) => { rew.push(r4(s.rew[i])); done.push(true); info.push(Object.assign({ final_obs: arr(o) }, s.info[i])); obs.push(fresh[i]); });
+        } else s.obs.forEach((o, i) => { rew.push(r4(s.rew[i])); done.push(false); info.push(null); obs.push(o); });
       }
-      out({ obs, rew, done, info });
+      out(m.act ? { ob: packObs(obs), rew, done, info } : { obs: obs.map(arr), rew, done, info });
     } else if (m.cmd === 'evalrace') {
       out(evalRace(m.stage, m.policy, m.pool, m.car));
     } else if (m.cmd === 'init') {
@@ -54,13 +64,14 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     } else if (m.cmd === 'reset') {
       out({ obs: envs.map((e) => arr(e.reset())) });
     } else if (m.cmd === 'step') {
+      m.actions = unpackAct(m);
       const obs = [], rew = [], done = [], info = [];
       envs.forEach((e, i) => {
         const s = e.step(m.actions[i]);
         rew.push(r4(s.r)); done.push(s.done);
-        if (s.done) { s.info.final_obs = arr(s.obs); info.push(s.info); obs.push(arr(e.reset())); } else { info.push(null); obs.push(arr(s.obs)); }
+        if (s.done) { s.info.final_obs = arr(s.obs); info.push(s.info); obs.push(e.reset()); } else { info.push(null); obs.push(s.obs); }
       });
-      out({ obs, rew, done, info });
+      out(m.act ? { ob: packObs(obs), rew, done, info } : { obs: obs.map(arr), rew, done, info });
     } else if (m.cmd === 'eval') {
       out(evalRun(m.stage, m.policy, m.car, m.trace));
     } else if (m.cmd === 'track') {

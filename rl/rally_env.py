@@ -2,6 +2,8 @@
 one worker per CPU core you give it is about right (the physics is the slow part, not the network)."""
 from __future__ import annotations
 
+import base64
+
 import json
 import os
 import subprocess
@@ -82,14 +84,16 @@ class RallyVecEnv(VecEnv):
         self._actions = np.asarray(actions, dtype=np.float32)
 
     def step_wait(self):
-        k = 0
+        k, an = 0, self._actions.shape[1]
         for w, n in zip(self.ws, self.split):
-            w.send({"cmd": "step", "actions": np.round(self._actions[k:k + n], 4).tolist()})
+            # binary both ways (see worker.js): JSON parsing of every observation kept this process on one core
+            w.send({"cmd": "step", "an": an, "act": base64.b64encode(np.ascontiguousarray(self._actions[k:k + n], dtype=np.float32).tobytes()).decode()})
             k += n
         obs, rew, done, infos = [], [], [], []
         for w in self.ws:
             d = w.recv()
-            obs += d["obs"]; rew += d["rew"]; done += d["done"]
+            obs.append(np.frombuffer(base64.b64decode(d["ob"]), dtype=np.float32).reshape(-1, self.observation_space.shape[0]))
+            rew += d["rew"]; done += d["done"]
             for inf in d["info"]:
                 if inf is None:
                     infos.append({})
@@ -105,7 +109,7 @@ class RallyVecEnv(VecEnv):
             if d:
                 infos[i]["episode"] = {"r": float(self._ret[i]), "l": int(self._len[i])}
                 self._ret[i] = 0; self._len[i] = 0
-        return np.array(obs, dtype=np.float32), np.array(rew, dtype=np.float32), np.array(done, dtype=bool), infos
+        return np.concatenate(obs), np.array(rew, dtype=np.float32), np.array(done, dtype=bool), infos
 
     def set_pool(self, pool: list) -> None:
         """rival policies for the race seats (newest last)"""
