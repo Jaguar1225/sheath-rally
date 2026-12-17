@@ -4469,14 +4469,39 @@ function setupDuel(W, carId, paint) {
   G.run2 = r2; G.duelCam = null; G.duelEnd = 0; G.duelShown = false; G.input2 = { steer: 0, thr: 0, brk: 0, hb: false, boost: false };
 }
 function duelFinished(run) { if (!G.duelEnd) G.duelEnd = G.time; }
+// ----- car against car -----
+// Each car is two circles along its length (its real width, its real length), close to the voxel outline and cheap.
+// The deepest overlap decides: the cars are pushed apart, bounce along the contact normal (a little restitution, equal
+// masses), and a hit away from the middle of the car turns it. oneWay: b does not move (online: the other screens move theirs).
+const _cA = new Float32Array(5), _cB = new Float32Array(5);
+function carCircles(c, o) {
+  const sp = c.spec || {}, L = sp.L || 28, Wd = sp.W || 14, r = Wd / 2 + 0.5, off = Math.max(0, L / 2 - r), ca = Math.cos(c.a), sa = Math.sin(c.a);
+  o[0] = c.x + ca * off; o[1] = c.y + sa * off; o[2] = c.x - ca * off; o[3] = c.y - sa * off; o[4] = r;
+  return o;
+}
+function carContact(a, b, oneWay) {
+  if (Math.abs(a.x - b.x) > 40 || Math.abs(a.y - b.y) > 40) return 0;
+  carCircles(a, _cA); carCircles(b, _cB);
+  const R = _cA[4] + _cB[4];
+  let pen = 0, nx = 0, ny = 0, px = 0, py = 0;
+  for (let i = 0; i < 4; i += 2) for (let j = 0; j < 4; j += 2) {
+    const dx = _cB[j] - _cA[i], dy = _cB[j + 1] - _cA[i + 1], d = Math.hypot(dx, dy), p = R - d;
+    if (p > pen && d > 0.01) { pen = p; nx = dx / d; ny = dy / d; px = _cA[i] + nx * _cA[4]; py = _cA[i + 1] + ny * _cA[4]; }
+  }
+  if (!(pen > 0)) return 0;
+  if (oneWay) { a.x -= nx * pen; a.y -= ny * pen; } else { a.x -= nx * pen / 2; a.y -= ny * pen / 2; b.x += nx * pen / 2; b.y += ny * pen / 2; }
+  const rv = ((b.vx || 0) - a.vx) * nx + ((b.vy || 0) - a.vy) * ny;
+  if (!(rv < 0)) return 0;
+  const j = -rv * (oneWay ? 1.3 : 0.65);
+  const turn = (c, sgn) => { const rx = px - c.x, ry = py - c.y; c.w += clamp((rx * ny - ry * nx) * j * sgn * 0.0015, -1.8, 1.8); };
+  a.vx -= nx * j; a.vy -= ny * j; turn(a, -1);
+  if (!oneWay) { b.vx += nx * j; b.vy += ny * j; turn(b, 1); }
+  return -rv;
+}
 function duelCollide(a, b) {
   if (a.air || b.air) return;
-  const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), R = 13;
-  if (d >= R || d < 0.01) return;
-  const nx = dx / d, ny = dy / d, pen = (R - d) / 2;
-  a.x -= nx * pen; a.y -= ny * pen; b.x += nx * pen; b.y += ny * pen;
-  const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-  if (rv < 0) { const j = -rv * 0.6; a.vx -= nx * j; a.vy -= ny * j; b.vx += nx * j; b.vy += ny * j; if (-rv > 30) { cam.shake = Math.min(1, cam.shake + 0.2); Audio2.thud(Math.min(1, -rv / 150)); } }
+  const v = carContact(a, b, false);
+  if (v > 30) { cam.shake = Math.min(1, cam.shake + 0.2); Audio2.thud(Math.min(1, v / 150)); }
 }
 function duelStep() {
   const r2 = G.run2, inp = G.input2;
@@ -4926,12 +4951,8 @@ function rlCollide(runs, onHit) {
   for (let i = 0; i < runs.length; i++) for (let j = i + 1; j < runs.length; j++) {
     const a = runs[i].car, b = runs[j].car;
     if (a.air || b.air || runs[i].state === 'done' || runs[j].state === 'done') continue;
-    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), R = 13;
-    if (!(d < R) || d < 0.01) continue;
-    const nx = dx / d, ny = dy / d, pen = (R - d) / 2;
-    a.x -= nx * pen; a.y -= ny * pen; b.x += nx * pen; b.y += ny * pen;
-    const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-    if (rv < 0) { const jj = -rv * 0.6; a.vx -= nx * jj; a.vy -= ny * jj; b.vx += nx * jj; b.vy += ny * jj; if (onHit) onHit(runs[i], runs[j], -rv); }
+    const v = carContact(a, b, false);
+    if (v > 0 && onHit) onHit(runs[i], runs[j], v);
   }
 }
 // a grid of two-wide rows behind the line (or behind any point fi), slot 0 at the front left
@@ -5072,12 +5093,9 @@ function netCollide(car) {
   for (const o of NET.cars) {
     const s = o.s;
     if (!s || o.left || s.st === 'done' || o.z > 6) continue;
-    const dx = o.x - car.x, dy = o.y - car.y, d = Math.hypot(dx, dy), R = 13;
-    if (d >= R || d < 0.01) continue;
-    const nx = dx / d, ny = dy / d;
-    car.x -= nx * (R - d); car.y -= ny * (R - d);
-    const rv = ((s.vx || 0) - car.vx) * nx + ((s.vy || 0) - car.vy) * ny;
-    if (rv < 0) { const j = -rv * 0.6; car.vx -= nx * j; car.vy -= ny * j; if (-rv > 30) { cam.shake = Math.min(1, cam.shake + 0.2); Audio2.thud(Math.min(1, -rv / 150)); } }
+    o.vx = s.vx || 0; o.vy = s.vy || 0; o.spec = o.spec || CAR_BY_ID[o.carId] || null;
+    const v = carContact(car, o, true);
+    if (v > 30) { cam.shake = Math.min(1, cam.shake + 0.2); Audio2.thud(Math.min(1, v / 150)); }
   }
 }
 async function netSend() {
@@ -5101,7 +5119,7 @@ function netCar(o) {
   let r = NET.byslot[o.slot];
   if (!r && o.seq > 0 && !o.left) {
     r = NET.byslot[o.slot] = { slot: o.slot, user: o.user, x: o.s.x, y: o.s.y, a: o.s.a, z: 0, roll: 0, pitch: 0, squash: 0, sink: 0,
-      model: carModel(o.car, o.paint), s: null, seq: 0, since: 0, left: false, finish: null, tag: null };
+      model: carModel(o.car, o.paint), carId: o.car, s: null, seq: 0, since: 0, left: false, finish: null, tag: null };
     NET.cars.push(r);
   }
   if (!r) return;
