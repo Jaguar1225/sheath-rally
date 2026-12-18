@@ -30,6 +30,23 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
+
+# Runs saved under numpy 2 name numpy._core inside their pickles (model.zip spaces, vecnorm.pkl). A machine with
+# numpy 1 (e.g. NVIDIA containers) can still read them: point those names at numpy.core.
+try:
+    import numpy._core.numeric  # noqa: E402,F401
+except ImportError:
+    import importlib  # noqa: E402
+    if "numpy._core" not in sys.modules:
+        try:
+            importlib.import_module("numpy._core")              # numpy 1.26 has a stub of it
+        except ImportError:
+            sys.modules["numpy._core"] = importlib.import_module("numpy.core")
+    for _m in ("numeric", "multiarray", "_multiarray_umath", "fromnumeric", "shape_base", "umath", "records", "defchararray"):
+        try:
+            sys.modules.setdefault("numpy._core." + _m, importlib.import_module("numpy.core." + _m))
+        except ImportError:
+            pass
 import torch  # noqa: E402
 from stable_baselines3 import PPO  # noqa: E402
 from stable_baselines3.common.callbacks import BaseCallback  # noqa: E402
@@ -82,7 +99,7 @@ def init_from(model: PPO, norm: VecNormalize, src: str, log) -> None:
     ck = d / "model.zip" if (d / "model.zip").is_file() else d / "best_model.zip"     # a run cut off has only its best
     if not ck.is_file():
         raise SystemExit(f"--init-from {src}: no checkpoint (model.zip or best_model.zip)")
-    old = PPO.load(ck, device="cpu")
+    old = PPO.load(ck, device="cpu", custom_objects={"lr_schedule": lambda _: 0.0, "clip_range": lambda _: 0.2})
     sd_new, sd_old = model.policy.state_dict(), old.policy.state_dict()
     copied = 0
     for k, v in sd_old.items():
