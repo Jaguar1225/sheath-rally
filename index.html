@@ -31,6 +31,16 @@ button:focus-visible,.swatch:focus-visible{outline:3px solid var(--sun);outline-
 .bar h2{font-family:var(--disp);font-weight:800;font-size:34px;line-height:1;margin:0;text-transform:uppercase;letter-spacing:.01em;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .back{width:44px;height:44px;display:grid;place-items:center;border:2px solid var(--line);border-radius:4px;flex:none}
 .back svg{width:18px;height:18px}
+.podium #confetti{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.podium{align-items:center;justify-content:center;gap:18px;background:radial-gradient(ellipse at 50% 35%,rgba(255,211,77,.18),rgba(13,15,21,.92) 70%)}
+.pod-head{text-align:center}.pod-head .pix{color:var(--sun);font-size:11px}.pod-head h1{margin:6px 0 0;font-size:44px}.pod-head p{margin:4px 0 0;color:var(--mute)}
+.pod{display:flex;align-items:flex-end;justify-content:center;gap:14px}
+.step{width:180px;display:flex;flex-direction:column;align-items:center;gap:2px}.step b{font-size:17px}.step span{font-size:12px;color:var(--mute)}
+.step .podcar{width:150px;height:112px;image-rendering:pixelated}.step.you b{color:var(--sun)}
+.step .blk{width:100%;margin-top:8px;display:flex;justify-content:center;padding-top:10px;border-radius:4px 4px 0 0;box-shadow:inset 0 3px 0 rgba(255,255,255,.35)}
+.step .blk em{font-style:normal;font-size:28px;color:rgba(13,15,21,.75)}
+.step.first .blk{height:150px;background:#e8b923}.step.second .blk{height:105px;background:#b9c3cf}.step.third .blk{height:72px;background:#c0814a}
+.step.empty{visibility:hidden}
 .ups{margin-top:12px;display:flex;flex-direction:column;gap:6px}.ups .uph{font-size:10px;color:var(--mute);margin:0 0 2px}
 .up{display:flex;align-items:center;gap:10px}.up>div{flex:1;min-width:0}.up b{display:block;font-size:14px}.up span{display:block;font-size:11px;color:var(--mute)}
 .up .pips{display:flex;gap:3px}.up .pips em{width:10px;height:10px;border-radius:2px;background:rgba(255,255,255,.14)}.up .pips em.on{background:var(--sun)}
@@ -2303,7 +2313,7 @@ const _S = { fi: 0, d: 0, ad: 0, i: 0, half: 0, on: false, edge: 0, water: 0, su
 function makeCar(carId, paint) {
   const spec = CAR_BY_ID[carId];
   return {
-    spec, model: carModel(carId, paint || 0), x: 0, y: 0, a: 0, vx: 0, vy: 0, w: 0, z: 0, vz: 0,
+    spec, paint: paint || 0, model: carModel(carId, paint || 0), x: 0, y: 0, a: 0, vx: 0, vy: 0, w: 0, z: 0, vz: 0,
     steer: 0, thr: 0, brk: 0, hb: false, fi: 0, slip: 0, speed: 0, vf: 0, vl: 0, surf: 1, on: true, water: 0, edge: 0,
     air: false, roll: 0, pitch: 0, squash: 0, rpm: 0, gear: 1, shiftT: 0, sink: 0, hitT: 0, bump: 0, d: 0, boostT: 0, tg: 1,
   };
@@ -3517,7 +3527,7 @@ const UI = (() => {
     const ui = $('ui');
     $('hud').hidden = !(name === '' || name === 'pause' || name === 'npause');
     if (name === '') { ui.innerHTML = ''; return; }
-    if (G.W && !G.attract && G.state !== 'loading' && name !== 'pause' && name !== 'npause' && name !== 'results' && !(name === 'settings' && (arg === 'pause' || (!arg && settingsFrom === 'pause')))) toAttract();
+    if (G.W && !G.attract && G.state !== 'loading' && name !== 'pause' && name !== 'npause' && name !== 'results' && name !== 'podium' && !(name === 'settings' && (arg === 'pause' || (!arg && settingsFrom === 'pause')))) toAttract();
     if (toastT > 0.05 && name !== 'pause') toastT = 0.05;
     ui.innerHTML = SCREENS[name](arg);
     if (AFTER[name]) AFTER[name](arg);
@@ -3688,12 +3698,40 @@ const UI = (() => {
         '<div class="res"><div class="panel side"><h3>' + (o.vsAi ? 'Race against the AI' : 'Stage times') + '</h3>' + boardRows(o.board, o.vsAi ? dnfCells : timeCells) + (o.aiSeries ? '<h3 style="margin-top:14px">Standings vs AI · ' + (c.circuit ? GP.rally : c.rally) + ' · ' + o.aiSeries.n + ' of ' + o.aiSeries.total + '</h3>' + boardRows(o.aiSeries.rows, timeCells) : '') + '</div><div style="display:flex;flex-direction:column;gap:10px"><div class="panel pay"><h3 class="pix" style="color:var(--mute);margin:0 0 4px;font-weight:400">Prize money</h3>' + o.pay.map(p => '<div><span>' + p[0] + '</span><span class="num">+' + fmtCr(p[1]) + '</span></div>').join('') + '<div><span>Total</span><span class="num">+' + fmtCr(o.credits) + ' CR</span></div></div><p class="note" style="margin:0">' + nextM + (G.run.penalty ? ' · includes ' + G.run.penalty + 's of penalties' : '') + '</p>' +
         '<div class="acts">' + (o.champion || o.seasonDone ? '<button class="btn go" data-a="champ">Season finale</button>' : nxt ? '<button class="btn go" data-a="' + (o.vsAi ? 'vsai' : 'drive') + '" data-v="' + nxt.id + '">Next stage<small>' + (o.vsAi ? 'vs AI · ' : '') + nxt.name + '</small></button>' : '<button class="btn go" data-a="rally" data-v="' + st.ci + '">Rally board</button>') + '<button class="btn" data-a="' + (o.vsAi ? 'vsai' : 'drive') + '" data-v="' + st.id + '">Retry' + (o.vsAi ? ' vs AI' : '') + '</button></div></div></div></div></div></section>';
     },
+    podium(o) {
+      const P = o.podium, cls = ['first', 'second', 'third'], E = NET.esc;
+      const step = (i) => { const r = P.rows[i]; if (!r) return '<div class="step ' + cls[i] + ' empty"><div class="blk"></div></div>';
+        return '<div class="step ' + cls[i] + (r.you ? ' you' : '') + '"><canvas class="podcar" width="120" height="90" data-i="' + i + '"></canvas><b>' + E(r.name) + '</b><span>' + fmtTime(r.t) + (r.gap > 0 ? ' · +' + r.gap.toFixed(2) : '') + '</span><div class="blk"><em class="pix">' + (i + 1) + '</em></div></div>'; };
+      return '<section class="screen podium"><canvas id="confetti"></canvas><div class="pod-head"><span class="pix">' + E(P.title) + '</span><h1>' + (P.you === 1 ? 'You win' : P.you <= 3 ? 'On the podium' : 'Podium') + '</h1>' + (P.you > 3 ? '<p>You finished P' + P.you + '</p>' : '') + '</div>' +
+        '<div class="pod">' + step(1) + step(0) + step(2) + '</div><div class="acts"><button class="btn go" data-a="podok">Continue</button></div></section>';
+    },
     champ() {
       const sb = seasonBoard(), win = sb.pos === 1;
       return '<section class="screen">' + bar(win ? 'Champion' : 'Season complete', 'rallies', '<span></span>') + '<div class="scroll"><div class="wrap"><div class="gar"><div class="turn"><canvas id="turn" width="96" height="72"></canvas></div><div class="ginfo"><span class="pix" style="color:var(--hot)">Seven rallies · twenty-one stages</span><h3>' + (win ? 'You won the title' : 'P' + sb.pos + ' in the championship') + '</h3><p>' + (win ? 'Every country, every surface, quicker than all seven rivals. The gold medals are still out there if you want them.' : 'The season is run. Improve any rally result to climb the table and take the title.') + '</p><div class="acts"><button class="btn go" data-a="rallies">Championship</button></div></div></div><div class="panel side"><h3>Final standings</h3>' + boardRows(sb.rows, r => '<td class="t">' + r.pts + ' pts</td>') + '</div></div></div></section>';
     },
   };
   const AFTER = {
+    podium(o) {
+      const P = o.podium, cars = [...document.querySelectorAll('.podcar')], cf = $('confetti'), cx = cf.getContext('2d');
+      cf.width = cf.clientWidth; cf.height = cf.clientHeight;
+      const cols = ['#ffd34d', '#7fd7ff', '#ff7aa8', '#9cff8a', '#ffffff', '#b58cff'];
+      const bits = Array.from({ length: 160 }, () => ({ x: Math.random() * cf.width, y: -Math.random() * cf.height, v: 40 + Math.random() * 70, w: (Math.random() - 0.5) * 60, r: Math.random() * 6, c: cols[(Math.random() * cols.length) | 0], s: 3 + Math.random() * 4 }));
+      Audio2.medal(P.you <= 3 ? 4 - P.you : 1);
+      let last = performance.now();
+      const tick = (now) => {
+        if (screen !== 'podium') return;
+        const dt = Math.min(0.05, (now - last) / 1000); last = now;
+        cars.forEach((cv) => { const r = P.rows[+cv.dataset.i]; drawCar(cv, r.car, r.paint, now / 1400 + +cv.dataset.i * 2.1); });
+        cx.clearRect(0, 0, cf.width, cf.height);
+        for (const b of bits) {
+          b.y += b.v * dt; b.x += Math.sin(now / 500 + b.r) * b.w * dt; b.r += dt * 4;
+          if (b.y > cf.height + 10) { b.y = -10; b.x = Math.random() * cf.width; }
+          cx.fillStyle = b.c; cx.fillRect(b.x | 0, b.y | 0, b.s, Math.max(1, b.s * Math.abs(Math.cos(b.r))));
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    },
     circuits() { document.querySelectorAll('[data-mini]').forEach(cv => drawMini(cv, STAGE_BY_ID[cv.dataset.mini], 14, 4)); drawCar($('pickcar'), Save.d.car, Save.d.paint[Save.d.car] || 0, 0.5); },
     room() { document.querySelectorAll('[data-mini]').forEach(cv => drawMini(cv, STAGE_BY_ID[cv.dataset.mini], 12, 3)); },
     rally(ci) { document.querySelectorAll('[data-mini]').forEach(cv => drawMini(cv, STAGE_BY_ID[cv.dataset.mini], 14, 4)); drawCar($('pickcar'), Save.d.car, Save.d.paint[Save.d.car] || 0, 0.5); },
@@ -3752,6 +3790,7 @@ const UI = (() => {
       case 'restart': startStage(G.W.stage.id, !!G.run2, null, G.ai ? G.ai.src : null); break;
       case 'quit': if (G.W.stage.circuit) show('circuits'); else show('rally', G.W.stage.ci); break;
       case 'champ': Audio2.medal(3); show('champ'); break;
+      case 'podok': Audio2.click(); if (results) { results.podiumSeen = true; show('results', results); } break;
     }
   }
   function applySettings() {
@@ -3886,7 +3925,7 @@ const UI = (() => {
       c.fillStyle = '#ff5a1f'; c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.arc(inf.ox + (car.x - inf.m.x0) * inf.sc, inf.oy + (car.y - inf.m.y0) * inf.sc, 3.5, 0, TAU); c.fill(); c.stroke();
     }
     // results after a breath
-    if (run.state === 'done' && results && run.doneT > 1.7 && screen === '' && aiAllDone()) { if (G.ai && !results.vsAi) aiResults(results); show('results', results); if (results.medal) Audio2.medal(results.medal); }
+    if (run.state === 'done' && results && run.doneT > 1.7 && screen === '' && aiAllDone()) { if (G.ai && !results.vsAi) aiResults(results); show(results.podium && !results.podiumSeen ? 'podium' : 'results', results); if (results.medal) Audio2.medal(results.medal); }
   };
   U.count = (n) => { const e = $('h-count'); e.hidden = false; e.textContent = n === 0 ? 'GO' : n; e.className = n === 0 ? 'go pop' : 'pop'; void e.offsetWidth; countT = n === 0 ? 0.9 : 1.2; };
   U.split = (run, i) => {
@@ -3895,7 +3934,7 @@ const UI = (() => {
     else { e.textContent = 'Split ' + (i + 1); e.className = 'neu'; }
     e.hidden = false; deltaT = 3.2;
   };
-  U.finish = (run) => { if (G.attract) return; NET.solo(run); results = bankRun(run); $('h-notes').innerHTML = ''; noteKey = ''; toast('Finish'); Audio2.call([results.medal === 3 ? 'done_gold' : results.newBest && results.prev != null ? 'done_best' : results.medal === 2 ? 'done_silver' : results.medal === 1 ? 'done_bronze' : 'done_ok']); };
+  U.finish = (run) => { if (G.attract) return; NET.solo(run); results = bankRun(run); soloPodium(results, run); $('h-notes').innerHTML = ''; noteKey = ''; toast('Finish'); Audio2.call([results.medal === 3 ? 'done_gold' : results.newBest && results.prev != null ? 'done_best' : results.medal === 2 ? 'done_silver' : results.medal === 1 ? 'done_bronze' : 'done_ok']); };
   function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); toastT = 1.8; }
   U.toast = toast;
   U.readInput2 = (inp) => { inp.steer = (RAW.ArrowRight ? 1 : 0) - (RAW.ArrowLeft ? 1 : 0); inp.thr = RAW.ArrowUp ? 1 : 0; inp.brk = RAW.ArrowDown ? 1 : 0; inp.hb = !!(RAW.ShiftRight || RAW.Slash); inp.boost = !!(RAW.Enter || RAW.Period); };
@@ -4981,7 +5020,8 @@ function aiFastForward(ms) {
 function aiSeriesKey(st) { return st.country.circuit ? 'gp' : st.country.id; }
 function aiResults(o) {
   const A = G.ai, st = G.W.stage;
-  const rows = [{ name: 'You', you: true, t: o.t }].concat(A.cars.map((c) => ({ name: c.name, t: c.run.state === 'done' ? c.run.finishT : null })));
+  const rows = [{ name: 'You', you: true, t: o.t, car: G.run.car.spec.id, paint: G.run.car.paint || 0 }]
+    .concat(A.cars.map((c) => ({ name: c.name, t: c.run.state === 'done' ? c.run.finishT : null, car: c.run.car.spec.id, paint: c.run.car.paint || 0 })));
   rows.sort((a, b) => (a.t == null) - (b.t == null) || a.t - b.t);
   rows.forEach((r, i) => { r.pos = i + 1; r.gap = r.t != null && rows[0].t != null ? r.t - rows[0].t : 0; });
   o.board = rows; o.stagePos = rows.find((r) => r.you).pos; o.vsAi = true;
@@ -4991,8 +5031,22 @@ function aiResults(o) {
   let ser = d.aiSeries[key];
   if (!ser || ser.run !== A.run_name || ser.names !== names) ser = d.aiSeries[key] = { run: A.run_name, names, stages: {} };
   ser.stages[st.id] = rows.reduce((m, r) => (m[r.you ? 'You' : r.name] = r.t, m), {});
+  ser.cars = Object.assign(ser.cars || {}, rows.reduce((m, r) => (m[r.you ? 'You' : r.name] = [r.car, r.paint], m), {}));
   Save.store();
   o.aiSeries = aiStandings(key);
+  NET.vsai(st, rows);
+  // last stage of the series with every stage raced against this field: the podium
+  const S = o.aiSeries, list = st.country.stages;
+  if (S && S.n === S.total && list[list.length - 1].id === st.id)
+    o.podium = { title: (st.country.circuit ? GP.rally : st.country.rally) + ' · vs AI', rows: S.rows.slice(0, 3).map((r) => Object.assign({}, r, { car: (ser.cars[r.name] || [])[0] || 'kestrel', paint: (ser.cars[r.name] || [])[1] || 0 })), you: S.rows.find((r) => r.you).pos };
+}
+// the solo classification at the end of a rally (or of the circuits): podium from the rally board
+function soloPodium(o, run) {
+  const st = run.W.stage, c = st.country, list = c.stages;
+  if (!o.rallyDone || list[list.length - 1].id !== st.id) return;
+  const b = rallyBoard(c); if (!b || !b.complete) return;
+  o.podium = { title: (c.circuit ? GP.rally : c.rally) + ' · final classification', you: b.pos,
+    rows: b.rows.slice(0, 3).map((r) => { const i = RIVALS.findIndex((x) => x.name === r.name); return Object.assign({}, r, r.you ? { car: run.car.spec.id, paint: Save.d.paint[run.car.spec.id] || 0 } : { car: CARS[(i + 1) % CARS.length].id, paint: (i + 2) % 5 }); }) };
 }
 function aiStandings(key) {
   const ser = Save.d.aiSeries && Save.d.aiSeries[key]; if (!ser) return null;
@@ -5239,7 +5293,8 @@ function setupNetAi(W, bots, ai) {
     all.push(r);
     cars.push({ run: r, pol, slot: b.slot, name: ai ? ai.names[i % ai.names.length] : 'AI bot', inp: { steer: 0, thr: 0, brk: 0, hb: false, boost: false },
       obs: new Float32Array(Math.max(RL_RACE_N, pol && pol.obs_n || RL_OBS_N)), tag: null });
-    NET.cars.push(r.car);                    // drawn with the others; netFrame and netTags skip local cars
+    NET.cars.push(r.car);
+    if (i === bots.length - 1) uniqNames(cars.map((c) => c.name)).forEach((nm, k) => cars[k].name = nm);                    // drawn with the others; netFrame and netTags skip local cars
   });
   for (const r of all) r.field = all;
   G.ai = { cars, all, k: 0, name: cars[0].name, run: cars[0].run, pol: cars[0].pol, src: ai, online: true };
@@ -5371,8 +5426,11 @@ function netClear() {
 // Race learned drivers. The policies come from the community server (rl runs, /api/rally-rl). On a stage that a racing
 // run has learned, you line up with 7 AI cars (its best policy and earlier versions from its league); otherwise one solo AI.
 // The AI cars run here with the same physics, see the field the way they did in training, and everybody bumps everybody.
+// one name per car, so standings and the board keep cars with the same driver apart
+function uniqNames(list) { const seen = {}; return list.map((n) => { seen[n] = (seen[n] || 0) + 1; return seen[n] > 1 ? n + ' #' + seen[n] : n; }); }
 function setupAi(W, ai) {
   const n = ai.policies.length, all = [G.run], cars = [];
+  ai.names = uniqNames(ai.names.slice(0, n));
   for (let i = 0; i < n; i++) { const r = makeRun(W, ai.car || 'kestrel', (i + 1) % 5); all.push(r); cars.push({ run: r, pol: ai.policies[i], name: ai.names[i], inp: { steer: 0, thr: 0, brk: 0, hb: false, boost: false }, obs: new Float32Array(Math.max(RL_RACE_N, ai.policies[i].obs_n || RL_OBS_N)), tag: null }); }
   // seats: shuffled, you included
   const seat = all.slice();
@@ -5432,6 +5490,10 @@ NET.api2 = async function (url, body) {
   return d;
 };
 // solo finishes go to the community too, so people can be put next to the AI on each stage
+NET.vsai = function (st, rows) {
+  if (!NET.avail || G.net || G.run2) return;
+  NET.api2('/api/rally/vsai', { stage: st.id, run: G.ai && G.ai.run_name || null, rows: rows.map((r) => ({ name: r.name, car: r.car, time: r.t, you: !!r.you })) }).catch(() => { });
+};
 NET.solo = function (run) {
   if (!NET.avail || G.net || G.run2) return;
   NET.api2('/api/rally/solo', { stage: G.W.stage.id, time: run.finishT, car: run.car.spec.id, vs: G.ai ? G.ai.run_name || null : null }).catch(() => { });
