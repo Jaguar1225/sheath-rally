@@ -58,8 +58,9 @@ class RaceEnv {
     this.lastPlace = this.learnerRuns.map((r) => this.place(r));
     return this.learnerRuns.map((r, i) => Array.from(g.rlObserve(r, this.obs[i], this.runs)));
   }
-  // rivals on a circuit: their own pit output if their policy has one, otherwise the rule bot's strategy
-  rivalPits(rv, out) { const g = this.g; if (!rv.run.wx) return; if (out && out.length >= 6) g.rlPitAct(rv.run, out); else g.botStrategy(rv.run); }
+  // rivals on a circuit box on the rule bot's strategy, like the learners (their own pit output only with pitRl)
+  // (learned box outputs never fired, so pool rivals stayed out on slicks in the rain and every learner won)
+  rivalPits(rv, out) { const g = this.g; if (!rv.run.wx) return; if (this.o.pitRl && out && out.length >= 6) g.rlPitAct(rv.run, out); else g.botStrategy(rv.run); }
   place(run) {
     if (this.placeOf.has(run)) return this.placeOf.get(run);
     let p = 1 + this.finishOrder.length;
