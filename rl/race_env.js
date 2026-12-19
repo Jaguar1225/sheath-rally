@@ -68,7 +68,9 @@ class RaceEnv {
   }
   step(actions) {
     const g = this.g, L = this.learnerRuns;
-    L.forEach((r, i) => { g.rlAct(actions[i], this.inp[i]); if (r.wx) g.rlPitAct(r, actions[i]); });
+    // pit calls for learners: the rule strategy unless asked to learn them (pitRl). Learned box outputs never
+    // reached the threshold in evaluation, so learners drove the wet laps on slicks and learned nothing from them.
+    L.forEach((r, i) => { g.rlAct(actions[i], this.inp[i]); if (r.wx) { if (this.o.pitRl) g.rlPitAct(r, actions[i]); else g.botStrategy(r); } });
     const fi0 = L.map((r) => r.car.fi), hits0 = L.map((r) => r.hits), done0 = L.map((r) => r.state === 'done');
     for (let k = 0; k < REPEAT; k++) {
       if (k === 0) for (const rv of this.rivals) {

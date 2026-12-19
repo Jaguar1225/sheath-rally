@@ -5440,6 +5440,18 @@ function setupAi(W, ai) {
   G.ai = { cars, all, k: 0, name: ai.names[0], run: cars[0].run, pol: ai.policies[0], src: ai };
   G.others = cars.map((c) => c.run.car);
 }
+// boost for computer drivers: a charge goes on a straight once the car is lined up and quick. The learned drivers
+// never pressed it on their own (the game wants a fresh press, a held output fires once), and the rule bot had none.
+function autoBoost(run, inp) {
+  const c = run.car, tr = run.W.track;
+  if (run.boostN <= 0 || c.boostT > 0 || run.boxCall || run.pitT > 0 || c.air || c.speed < 120) return;
+  const P = autoBoost.P || (autoBoost.P = {}), Q = autoBoost.Q || (autoBoost.Q = {});
+  const fi = Math.round(c.fi), end = tr.finishI;
+  trackPoint(tr, Math.min(end, fi + 6), 0, P); const a0 = P.a;
+  trackPoint(tr, Math.min(end, fi + (run.boostN >= BOOST_MAX ? 26 : 40)), 0, Q);
+  const lim = run.boostN >= BOOST_MAX ? 0.32 : 0.2;          // a full gauge is spent more readily than kept
+  if (Math.abs(angDiff(Q.a, a0)) < lim && Math.abs(angDiff(c.a, a0)) < 0.15) inp.boost = true;
+}
 function aiStep() {
   const A = G.ai, think = A.k++ % RL_REPEAT === 0;
   for (const c of A.cars) {
@@ -5449,8 +5461,12 @@ function aiStep() {
     else if (think && r.state === 'run') {
       const race = (c.pol.obs_n || RL_OBS_N) > RL_OBS_N, out = rlForward(c.pol, rlObserve(r, c.obs, race ? A.all : null));
       rlAct(out, c.inp);
-      if (r.wx) { if (out.length >= 6) rlPitAct(r, out); else botStrategy(r); }
+      // pit calls: the rule strategy. The learned box output never reached its threshold in evaluation (no
+      // learned driver boxed once in 15M steps), so in the rain it stayed out on slicks.
+      if (r.wx) botStrategy(r);
     }
+    c.inp.boost = false;
+    if (r.state === 'run') autoBoost(r, c.inp);
     stepRun(r, c.inp, null);
     if (r.state === 'run' && r.car.speed < 4) { c.stuck = (c.stuck || 0) + 1; if (c.stuck > 480) { resetCar(r, 0); c.stuck = 0; } } else c.stuck = 0;
     if (r.state === 'done' && !c.doneShown) { c.doneShown = true; if (hasUI && A.cars.length === 1) UI.toast(c.name + ' finished ' + fmtTime(r.finishT)); }
