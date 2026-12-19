@@ -131,6 +131,8 @@ def init_from(model: PPO, norm: VecNormalize, src: str, log) -> None:
 def baseline_for(stages: list[str], car: str) -> dict:
     """Rule bot's time per stage (skill 1.1, its best setting). Cached in baseline.json per car."""
     data = json.loads(BASELINE.read_text()) if BASELINE.is_file() else {}
+    if data.get("_rule") != "boost1":        # times from before the bot boosted by the game's rule: measure again
+        data = {"_rule": "boost1"}
     have = data.setdefault(car, {})
     # circuits are measured in the evaluation weather (seed 5) with the bot's pit strategy: kept under their own name
     key = lambda s: s + "@wx5" if s in CIRCUITS else s

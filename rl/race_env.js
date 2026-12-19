@@ -70,7 +70,7 @@ class RaceEnv {
     const g = this.g, L = this.learnerRuns;
     // pit calls for learners: the rule strategy unless asked to learn them (pitRl). Learned box outputs never
     // reached the threshold in evaluation, so learners drove the wet laps on slicks and learned nothing from them.
-    L.forEach((r, i) => { g.rlAct(actions[i], this.inp[i]); if (r.wx) { if (this.o.pitRl) g.rlPitAct(r, actions[i]); else g.botStrategy(r); } });
+    L.forEach((r, i) => { g.rlAct(actions[i], this.inp[i]); g.boostRule(r, this.inp[i]); if (r.wx) { if (this.o.pitRl) g.rlPitAct(r, actions[i]); else g.botStrategy(r); } });
     const fi0 = L.map((r) => r.car.fi), hits0 = L.map((r) => r.hits), done0 = L.map((r) => r.state === 'done');
     for (let k = 0; k < REPEAT; k++) {
       if (k === 0) for (const rv of this.rivals) {
@@ -78,14 +78,14 @@ class RaceEnv {
         if (rv.who.kind === 'pol') {
           const big = rv.who.pol.obs_n > g.RL_OBS_N, ob = big ? (this._obr || (this._obr = {}))[rv.who.pol.obs_n] || (this._obr[rv.who.pol.obs_n] = new Float32Array(rv.who.pol.obs_n)) : this.ob1;
           const out = g.rlForward(rv.who.pol, g.rlObserve(rv.run, ob, big ? this.runs : null));
-          g.rlAct(out, rv.inp || (rv.inp = { steer: 0, thr: 0, brk: 0, hb: false, boost: false }));
+          g.rlAct(out, rv.inp || (rv.inp = { steer: 0, thr: 0, brk: 0, hb: false, boost: false })); g.boostRule(rv.run, rv.inp);
           this.rivalPits(rv, out);
         } else this.rivalPits(rv, null);
       }
       L.forEach((r, i) => { if (r.state !== 'done') g.stepRun(r, this.inp[i], null); });
       for (const rv of this.rivals) {
         if (rv.run.state === 'done') continue;
-        if (rv.who.kind === 'bot') { rv.inp = rv.inp || { steer: 0, thr: 0, brk: 0, hb: false, boost: false }; g.botDrive(rv.run, rv.who.skill, rv.inp); }
+        if (rv.who.kind === 'bot') { rv.inp = rv.inp || { steer: 0, thr: 0, brk: 0, hb: false, boost: false }; g.botDrive(rv.run, rv.who.skill, rv.inp); g.boostRule(rv.run, rv.inp); }
         g.stepRun(rv.run, rv.inp, null);
       }
       g.rlCollide(this.runs);

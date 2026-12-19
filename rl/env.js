@@ -39,7 +39,7 @@ class RallyEnv {
   }
   step(a) {
     const g = this.g, run = this.run, car = run.car, inp = this.inp;
-    g.rlAct(a, inp);
+    g.rlAct(a, inp); g.boostRule(this.run, inp);   // boost by the game's rule, as the game's AI drivers do
     const fi0 = car.fi, hits0 = run.hits;
     let done = false, finished = false;
     for (let k = 0; k < REPEAT; k++) {

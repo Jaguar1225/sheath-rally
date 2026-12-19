@@ -124,6 +124,6 @@ function botRun(stage, car, skill) {
   // circuits: the evaluation weather (seed 5) and the rule bot's own pit strategy, so the baseline is a fair rival
   if (W.track.circuit) { run.wx = g.makeWeather(5); run.garage = 0; run.tyre = run.tyreNext = g.bestTyreFor(run); }
   run.count = 0; const inp = { steer: 0, thr: 0, brk: 0, hb: false, boost: false }; let n = 0, stuck = 0;
-  while (run.state !== 'done' && n < 120 * 900) { g.botDrive(run, skill || 1.1, inp); if (run.wx && n % 4 === 0) g.botStrategy(run); g.stepRun(run, inp, null); n++; if (run.state === 'run' && run.car.speed < 4 && !run.boxCall && !(run.pitT > 0)) { if (++stuck > 360) { g.resetCar(run, 0); stuck = 0; } } else stuck = 0; }
+  while (run.state !== 'done' && n < 120 * 900) { g.botDrive(run, skill || 1.1, inp); if (n % 4 === 0) g.boostRule(run, inp); if (run.wx && n % 4 === 0) g.botStrategy(run); g.stepRun(run, inp, null); n++; if (run.state === 'run' && run.car.speed < 4 && !run.boxCall && !(run.pitT > 0)) { if (++stuck > 360) { g.resetCar(run, 0); stuck = 0; } } else stuck = 0; }
   return { stage, t: run.state === 'done' ? run.finishT : null, hits: run.hits };
 }

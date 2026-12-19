@@ -5452,21 +5452,35 @@ function autoBoost(run, inp) {
   const lim = run.boostN >= BOOST_MAX ? 0.32 : 0.2;          // a full gauge is spent more readily than kept
   if (Math.abs(angDiff(Q.a, a0)) < lim && Math.abs(angDiff(c.a, a0)) < 0.15) inp.boost = true;
 }
+// the same rule in training (rl/*.js): the boost is the rule's, whatever the policy's boost output says
+function boostRule(run, inp) { inp.boost = false; if (run.state === 'run') autoBoost(run, inp); return inp; }
+// what an online AI car sees: the cars on this screen plus the other people's cars as the room reports them
+function aiField(A) {
+  if (!A.online) return A.all;
+  const f = A.all.slice();
+  for (const o of NET.cars) {
+    if (o.local || o.left || !o.s) continue;
+    const p = o.proxy || (o.proxy = { car: {}, state: 'run' });
+    p.car.x = o.x; p.car.y = o.y; p.car.vx = o.s.vx || 0; p.car.vy = o.s.vy || 0; p.car.fi = o.s.fi || 0; p.car.a = o.a;
+    p.state = o.s.st === 'done' || o.finish != null ? 'done' : 'run';
+    f.push(p);
+  }
+  return f;
+}
 function aiStep() {
-  const A = G.ai, think = A.k++ % RL_REPEAT === 0;
+  const A = G.ai, think = A.k++ % RL_REPEAT === 0, field = think ? aiField(A) : null;
   for (const c of A.cars) {
     const r = c.run;
     if (r.state === 'count') r.count = G.run.state === 'count' ? G.run.count : 0;
     if (!c.pol) { if (r.state === 'run') { botDrive(r, 1.05, c.inp); if (r.wx) botStrategy(r); } }
     else if (think && r.state === 'run') {
-      const race = (c.pol.obs_n || RL_OBS_N) > RL_OBS_N, out = rlForward(c.pol, rlObserve(r, c.obs, race ? A.all : null));
+      const race = (c.pol.obs_n || RL_OBS_N) > RL_OBS_N, out = rlForward(c.pol, rlObserve(r, c.obs, race ? field : null));
       rlAct(out, c.inp);
       // pit calls: the rule strategy. The learned box output never reached its threshold in evaluation (no
       // learned driver boxed once in 15M steps), so in the rain it stayed out on slicks.
       if (r.wx) botStrategy(r);
     }
-    c.inp.boost = false;
-    if (r.state === 'run') autoBoost(r, c.inp);
+    boostRule(r, c.inp);
     stepRun(r, c.inp, null);
     if (r.state === 'run' && r.car.speed < 4) { c.stuck = (c.stuck || 0) + 1; if (c.stuck > 480) { resetCar(r, 0); c.stuck = 0; } } else c.stuck = 0;
     if (r.state === 'done' && !c.doneShown) { c.doneShown = true; if (hasUI && A.cars.length === 1) UI.toast(c.name + ' finished ' + fmtTime(r.finishT)); }
