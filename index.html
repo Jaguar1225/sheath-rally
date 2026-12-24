@@ -43,6 +43,7 @@ button:focus-visible,.swatch:focus-visible{outline:3px solid var(--sun);outline-
 .step.empty{visibility:hidden}
 .uslot{display:flex;flex-direction:column;gap:5px;margin-top:6px}.ush{font-size:9px;color:var(--sun);margin:4px 0 0}
 .pico{width:40px;height:40px;image-rendering:pixelated;border-radius:6px;background:#141820;box-shadow:inset 0 0 0 2px #2a2f3a;flex:none}
+.pico.t4{box-shadow:inset 0 0 0 2px #7fe0ff,0 0 10px rgba(127,224,255,.4)}.pico.t5{box-shadow:inset 0 0 0 2px #d38bff,0 0 12px rgba(211,139,255,.5)}
 .pico.t1{box-shadow:inset 0 0 0 2px #c0814a}.pico.t2{box-shadow:inset 0 0 0 2px #c9d2dc}.pico.t3{box-shadow:inset 0 0 0 2px #ffd34d,0 0 10px rgba(255,211,77,.35)}
 .up.fitted{background:rgba(255,211,77,.07);border-radius:8px}.up .btn.sm.on{background:var(--sun);color:#111}
 #h-wpn{left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 14px);display:flex;gap:10px;padding:0}
@@ -565,7 +566,7 @@ function buildCarVox(sp, pt, o) {
   if (sp.buggy) return buildBuggyVox(sp, pt, o.vis);
   const lift = sp.lift || 0, z0 = 1 + lift, hood = sp.hood + lift, roof = sp.roof + lift, PV = o.vis || {};
   const RIMC = PV.tyres != null ? PV.tyres : RIM;
-  const v = new Vox(L, W, roof + 4);
+  const v = new Vox(L, W, roof + ((o.vis && o.vis.weapon) ? 8 : 4));      // a weapon on the roof stands above it
   v.box(0, 0, z0, L, W, hood + 1, B);
   for (let z = 0; z <= hood; z++) { v.del(0, 0, z); v.del(0, W - 1, z); v.del(L - 1, 0, z); v.del(L - 1, W - 1, z); }
   if (sp.nose) v.cut(L - sp.nose, 0, hood, L, W, hood + 1);
@@ -652,7 +653,45 @@ function buildCarVox(sp, pt, o) {
   }
   if (sp.scoop) v.box(sp.cab1 - 6, Math.floor(cy), rz + 1, sp.cab1 - 4, Math.ceil(cy) + 1, rz + 2, DK);
   partsVox(v, sp, pt, PV, { z0, hood, roof, cy, B, DK });
+  if (PV.weapon) gunVox(v, sp, PV.weapon, { z0, hood, roof, cy, DK });
   return v;
+}
+// the weapon on the roof: a turret with one to three barrels, a mortar that grows to twin tubes, a canister of mites
+// at the back that becomes two. Higher grades are bigger and glow.
+function gunVox(v, sp, w, k) {
+  // big, bright and up on a pedestal, so it reads from the camera: cyan barrels, an orange-banded mortar, a purple tank
+  const id = w.slice(0, 2), g = +w.slice(2) || 1, L = sp.L, W = sp.W, { roof, hood, cy } = k, c0 = Math.floor(cy), c1 = Math.ceil(cy) + 1;
+  const CH = 0xe6ebf2, x0 = sp.cab0 + 1, mid = Math.round(cy), zb = roof + 1;
+  const ped = (x, y0, y1, h) => { v.box(x, y0, zb, x + 3, y1, zb + h, 0x23272f); v.box(x - 1, y0 - 1, zb + h, x + 4, y1 + 1, zb + h + 1, 0x3a3f48); };
+  if (id === 'sp') {
+    const n = WPN_BY.sp.barrels[g - 1], len = Math.min(L - 2 - x0, 7 + g * 2), z = zb + 2;
+    ped(x0, c0, c1, 1);
+    for (let b = 0; b < n; b++) {
+      const y = mid + (n === 1 ? 0 : n === 2 ? (b ? 1 : -1) : b - 1) * (n === 3 ? 2 : 1);
+      v.box(x0, y, z, x0 + len, y + 1, z + 1, 0x9fe8ff, 2);                       // the barrel glows
+      v.box(x0, y, z + 1, x0 + 2, y + 1, z + 2, CH);
+      for (let i = 0; i < g; i++) { const cx = x0 + 3 + i * 2; if (cx < x0 + len) { v.set(cx, y - 1, z, 0x2fb8ff, 2); v.set(cx, y + 1, z, 0x2fb8ff, 2); v.set(cx, y, z + 1, 0x2fb8ff, 2); } }
+      v.set(x0 + len - 1, y, z, 0xffffff, 2);
+    }
+  } else if (id === 'ra') {
+    const n = WPN_BY.ra.tubes[g - 1], th = g >= 3 ? 3 : 2, len = Math.min(L - 2 - x0, 6 + g), z = zb + 2;
+    ped(x0, c0 - (n > 1 ? 1 : 0), c1 + (n > 1 ? 1 : 0), 1);
+    for (let b = 0; b < n; b++) {
+      const y = n > 1 ? (b ? mid + 1 : mid - th - 1) : mid - Math.floor(th / 2);
+      v.box(x0, y, z, x0 + len, y + th, z + th, 0x5a6b3a);
+      v.box(x0 + 2, y, z, x0 + 3, y + th, z + th, 0xffd34d, 2);                  // hazard band
+      v.box(x0 + len - 1, y, z, x0 + len, y + th, z + th, 0xff7a2a, 2);         // hot muzzle
+      if (g >= 4) v.box(x0 + 4, y, z + th, x0 + 5, y + th, z + th + 1, 0xffd34d, 2);
+    }
+  } else if (id === 'in') {
+    const n = WPN_BY.in.pair[g - 1], h = 2 + Math.ceil(g / 2), wd = g >= 3 ? 3 : 2;
+    for (let b = 0; b < n; b++) {
+      const y = n > 1 ? (b ? mid + 1 : mid - wd - 1) : mid - Math.floor(wd / 2), x = 1;
+      v.box(x, y, hood + 1, x + 4, y + wd, hood + 1 + h, 0x7a3c9c);
+      v.box(x, y, hood + 1 + h, x + 4, y + wd, hood + 2 + h, 0xc7f06a, 2);        // the lid glows green
+      for (let i = 0; i < g; i++) v.set(x + 4, y + (i % wd), hood + 2 + (i >> 1), 0xc7f06a, 2);
+    }
+  }
 }
 // fitted parts on the body: what is under the bonnet shows through it, the turbo breathes on the flanks
 function partsVox(v, sp, pt, PV, k) {
@@ -2391,6 +2430,7 @@ function stepCar(run, car, inp, dt, fx) {
   if (run.wet && S.surf === SURF.cobble) { lat *= 0.74 + 0.087 * tread; }
   { const tg = car.tg || 1; lat *= tg; trac *= 0.55 + 0.45 * tg; } // worn tyres hold less
   if (car.wetTrac != null) trac *= car.wetTrac;                     // circuits: tyre against how wet the track is (96_weather)
+  if (car.hitT > 0) { car.hitT -= DT; lat *= 0.3; trac *= 0.6; }   // just hit by a weapon (98_weapons): it slides
   car.water = S.water;
   if (S.water === 1) { drag += 1.1; }
   car.surf = S.surf; car.shoulder = S.shoulder;
@@ -3707,9 +3747,11 @@ const UI = (() => {
     const own = wpnOwned(), eq = Save.d.weq, cr = Save.d.credits;
     return '<div class="uslot"><div class="pix ush">Weapon · one fitted, carried all race · ammo refills at a pit stop</div>' + WEAPONS.map((w) => {
       const lv = own[w.id] || 0, on = eq.indexOf(w.id) >= 0, next = w.price[lv];
-      const buy = lv >= 3 ? '' : '<button class="btn sm" data-a="wbuy" data-v="' + w.id + '"' + (cr >= next ? '' : ' disabled') + '>' + (lv ? GRADE[lv] + ' · ' : '') + fmtCr(next) + '</button>';
+      const buy = lv >= WPN_MAX ? '' : '<button class="btn sm" data-a="wbuy" data-v="' + w.id + '"' + (cr >= next ? '' : ' disabled') + '>' + (lv ? GRADE[lv] + ' · ' : '') + fmtCr(next) + '</button>';
       const fit = lv ? '<button class="btn sm' + (on ? ' on' : '') + '" data-a="wequip" data-v="' + w.id + '">' + (on ? 'Fitted' : 'Fit') + '</button>' : '';
-      const stat = w.id === 'sp' ? w.ammo[Math.max(0, lv - 1)] + ' ions' : w.id === 'ra' ? w.ammo[Math.max(0, lv - 1)] + ' shells' : w.ammo[Math.max(0, lv - 1)] + ' mites';
+      const k = Math.max(0, lv - 1), nx = Math.min(WPN_MAX - 1, lv);
+      const st1 = (i) => w.id === 'sp' ? w.ammo[i] + ' ions, shove ' + w.push[i] + (w.barrels[i] > 1 ? ', ' + w.barrels[i] + ' barrels' : '') : w.id === 'ra' ? w.ammo[i] + ' shells, burst ' + w.rad[i] + (w.tubes[i] > 1 ? ', twin tubes' : '') : w.ammo[i] + ' drops, slows to ' + Math.round(w.slow[i] * 100) + '%' + (w.pair[i] > 1 ? ', two at a time' : '');
+      const stat = st1(k) + (lv && lv < WPN_MAX ? ' · next: ' + st1(nx) : '');
       return '<div class="up' + (on ? ' fitted' : '') + '"><img class="pico t' + lv + '" src="' + partIcon(w.id, Math.max(1, lv)) + '" alt=""><div><b>' + w.name + (lv ? ' ' + GRADE[lv - 1] : '') + '</b><span>' + w.what + (lv ? ' · ' + stat : ' · not owned') + '</span></div>' + fit + buy + '</div>';
     }).join('') + '</div>';
   };
@@ -3934,7 +3976,7 @@ const UI = (() => {
       case 'pequip': { const p = PART_BY[v], P = partsSave();
         if (p && P.own[p.id]) { if (P.eq[p.slot] === p.id) { delete P.eq[p.slot]; toast('Stock ' + p.slot); } else { P.eq[p.slot] = p.id; toast(p.name + ' fitted'); } Save.store(); Audio2.click(); show('garage'); } } break;
       case 'wbuy': { const w = WPN_BY[v], own = wpnOwned(), lv = own[v] || 0;
-        if (w && lv < 3 && Save.d.credits >= w.price[lv]) { Save.d.credits -= w.price[lv]; own[v] = lv + 1; Save.d.weq = [v]; Save.store(); Audio2.buy(); toast(w.name + ' ' + GRADE[lv]); show('garage'); } else Audio2.deny(); } break;
+        if (w && lv < WPN_MAX && Save.d.credits >= w.price[lv]) { Save.d.credits -= w.price[lv]; own[v] = lv + 1; Save.d.weq = [v]; Save.store(); Audio2.buy(); toast(w.name + ' ' + GRADE[lv]); show('garage'); } else Audio2.deny(); } break;
       case 'wequip': { const own = wpnOwned(); if (own[v]) { Save.d.weq = [v]; Save.store(); Audio2.click(); toast(WPN_BY[v].name + ' fitted'); show('garage'); } } break;
       case 'gbuy': { const c = CARS[garageIdx]; if (Save.d.credits >= c.price) { Save.d.credits -= c.price; Save.d.owned[c.id] = 1; Save.d.car = c.id; Save.store(); Audio2.buy(); show('garage'); } else Audio2.deny(); } break;
       case 'settings': Audio2.click(); confirmReset = false; show('settings', v || 'title'); break;
@@ -4045,7 +4087,7 @@ const UI = (() => {
   U.hud = (G, dt) => {
     ang += dt * 0.9;
     const tc = $('turn');
-    if (tc) { if (screen === 'champ') { const m = getModel('trophy'); bakeModel(m, 96); const c = tc.getContext('2d'); c.clearRect(0, 0, 96, 72); drawBaked(c, m, 48, 52, ang); } else { const u = partsUp(partsFitted()); drawCar(tc, CARS[garageIdx].id, Save.d.paint[CARS[garageIdx].id] || 0, ang, u && Object.keys(u.vis).length ? u.vis : null); } }
+    if (tc) { if (screen === 'champ') { const m = getModel('trophy'); bakeModel(m, 96); const c = tc.getContext('2d'); c.clearRect(0, 0, 96, 72); drawBaked(c, m, 48, 52, ang); } else { const u = partsUp(partsFitted()), own = wpnOwned(), w = Save.d.weq[0], vis = Object.assign({}, u && u.vis, own[w] ? { weapon: w + own[w] } : {}); drawCar(tc, CARS[garageIdx].id, Save.d.paint[CARS[garageIdx].id] || 0, ang, Object.keys(vis).length ? vis : null); } }
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
     pollPad();
     if (!G.run || $('hud').hidden) return;
@@ -5346,14 +5388,19 @@ function crewFrame() {
 //   Ion sputter: a stream of small ions, each knocks the car it hits a little
 //   Radical shell: one slow heavy shell that bursts: cars near it are thrown aside and off the ground
 //   Inhibitor mites: dropped behind; a car that runs over one bogs down for a moment
+// Five grades each. A hit takes most of the car's sideways grip for a moment (hitT), so a knock turns into a slide.
 const WEAPONS = [
-  { id: 'sp', name: 'Ion sputter', what: 'Hold to stream ions. Each hit knocks the car ahead aside', price: [1500, 4000, 8000], ammo: [24, 36, 48], push: [14, 18, 23], rate: [9, 11, 13] },
-  { id: 'ra', name: 'Radical shell', what: 'One heavy shell that bursts and throws cars off the road', price: [2500, 6000, 12000], ammo: [2, 3, 4], rad: [46, 56, 66], imp: [170, 210, 250] },
-  { id: 'in', name: 'Inhibitor mites', what: 'Dropped behind you. Whoever runs one over bogs down', price: [2000, 5000, 10000], ammo: [2, 3, 4], slow: [0.6, 0.52, 0.45], drag: [0.8, 1.0, 1.25] },
+  { id: 'sp', name: 'Ion sputter', what: 'Hold to stream ions. Each hit shoves the car ahead and breaks its grip', price: [1500, 3500, 6000, 9000, 13000],
+    ammo: [24, 32, 40, 50, 60], push: [45, 55, 66, 78, 92], rate: [8, 9.5, 11, 12.5, 14], barrels: [1, 1, 2, 2, 3] },
+  { id: 'ra', name: 'Radical shell', what: 'One heavy shell that bursts and throws cars off the road', price: [2500, 5000, 8000, 12000, 17000],
+    ammo: [2, 3, 3, 4, 5], rad: [58, 68, 78, 90, 104], imp: [320, 380, 440, 510, 590], tubes: [1, 1, 1, 2, 2] },
+  { id: 'in', name: 'Inhibitor mites', what: 'Dropped behind you. Whoever runs one over bogs down and slews', price: [2000, 4500, 7000, 10000, 14000],
+    ammo: [2, 3, 4, 5, 6], slow: [0.55, 0.5, 0.45, 0.4, 0.35], drag: [1.0, 1.2, 1.4, 1.6, 1.8], pair: [1, 1, 1, 2, 2] },
 ];
+const WPN_MAX = 5;
 const WPN_BY = WEAPONS.reduce((m, w) => (m[w.id] = w, m), {});
 const WPN_STOCK = { sp: 1, ra: 1, in: 1 };
-const GRADE = ['I', 'II', 'III'];
+const GRADE = ['I', 'II', 'III', 'IV', 'V'];
 // the Ion sputter I comes with the first car; levels: 0 not owned, 1..3 grade. One weapon is fitted (Save.d.weq,
 // a one-entry list) and that is the one the car carries the whole race: no switching on the road.
 function wpnOwned() {
@@ -5384,6 +5431,7 @@ function wpnSetup(opts) {
   if (G.run2) wpnLoadout(G.run2, lv, eq);
   // each AI car is given one weapon at the start and keeps it
   if (G.ai) G.ai.cars.forEach((c, i) => wpnLoadout(c.run, WPN_STOCK, [WEAPONS[(i + (Math.random() * 3 | 0)) % 3].id]));
+  for (const r of wpnRuns()) if (r.wp) { const s0 = r.wp.list[0]; r.car.model = carModel(r.car.spec.id, r.car.paint || 0, Object.assign({}, r.up && r.up.vis, { weapon: s0.w.id + (s0.g + 1) })); }
 }
 function wpnRuns() {
   const r = [G.run];
@@ -5397,12 +5445,28 @@ function wpnFire(run) {
   if (!s || s.ammo <= 0 || wp.cool > 0 || run.state !== 'run' || run.pitT > 0) return false;
   const c = run.car, ca = Math.cos(c.a), sa = Math.sin(c.a), id = s.w.id;
   let e;
-  if (id === 'sp') { const v = 760, j = (Math.random() - 0.5) * 50; e = { k: 'sp', g: s.g, x: c.x + ca * 18, y: c.y + sa * 18, vx: c.vx + ca * v - sa * j, vy: c.vy + sa * v + ca * j }; wp.cool = 1 / s.w.rate[s.g]; }
-  else if (id === 'ra') { const v = 430; e = { k: 'ra', g: s.g, x: c.x + ca * 20, y: c.y + sa * 20, vx: c.vx * 0.6 + ca * v, vy: c.vy * 0.6 + sa * v }; wp.cool = 0.9; }
-  else { e = { k: 'in', g: s.g, x: c.x - ca * 22, y: c.y - sa * 22, vx: 0, vy: 0 }; wp.cool = 0.6; }
+  const es = [];
+  if (id === 'sp') {
+    const v = 780, n = s.w.barrels[s.g];
+    for (let b = 0; b < n; b++) { const off = (b - (n - 1) / 2) * 5, j = (Math.random() - 0.5) * 40; es.push({ k: 'sp', g: s.g, x: c.x + ca * 18 - sa * off, y: c.y + sa * 18 + ca * off, vx: c.vx + ca * v - sa * j, vy: c.vy + sa * v + ca * j }); }
+    wp.cool = 1 / s.w.rate[s.g];
+  } else if (id === 'ra') {
+    const v = 440, n = s.w.tubes[s.g];
+    for (let b = 0; b < n; b++) { const off = n > 1 ? (b ? 5 : -5) : 0; es.push({ k: 'ra', g: s.g, x: c.x + ca * 20 - sa * off, y: c.y + sa * 20 + ca * off, vx: c.vx * 0.6 + ca * v - sa * off * 4, vy: c.vy * 0.6 + sa * v + ca * off * 4 }); }
+    wp.cool = 0.9;
+    if (run === G.run || run === G.run2) cam.shake = Math.min(1, cam.shake + 0.12);
+  } else {
+    const n = s.w.pair[s.g];
+    for (let b = 0; b < n; b++) { const off = n > 1 ? (b ? 9 : -9) : 0; es.push({ k: 'in', g: s.g, x: c.x - ca * 22 - sa * off, y: c.y - sa * 22 + ca * off, vx: 0, vy: 0 }); }
+    wp.cool = 0.6;
+  }
   s.ammo--;
-  wpnSpawn(e, run, null);
-  if (G.net) (NET.evOut || (NET.evOut = [])).push({ k: e.k, g: e.g, x: Math.round(e.x), y: Math.round(e.y), vx: Math.round(e.vx), vy: Math.round(e.vy), s: wpnSlotOf(run) });
+  // recoil: the muzzle flash on the car
+  for (let k = 0; k < (id === 'ra' ? 10 : 3); k++) spawnP(0, c.x + ca * 20, c.y + sa * 20, 6, ca * 120 + (Math.random() - 0.5) * 60, sa * 120 + (Math.random() - 0.5) * 60, 10, id === 'ra' ? 0.25 : 0.08, id === 'ra' ? 4 : 2, 4, id === 'ra' ? '#ffd38a' : '#bff4ff');
+  for (const e of es) {
+    wpnSpawn(e, run, null);
+    if (G.net) (NET.evOut || (NET.evOut = [])).push({ k: e.k, g: e.g, x: Math.round(e.x), y: Math.round(e.y), vx: Math.round(e.vx), vy: Math.round(e.vy), s: wpnSlotOf(run) });
+  }
   if (hasUI && run === G.run || run === G.run2) { if (id === 'ra') Audio2.whoosh(); else if (id === 'in') Audio2.knock(); }
   return true;
 }
@@ -5413,7 +5477,7 @@ function wpnSpawn(e, owner, oslot) {
 // a shot or mite from another screen in an online room: it hits the cars this screen drives
 function wpnRemote(slot, e) {
   if (!G.wpn || !e || !WPN_BY[e.k]) return;
-  wpnSpawn({ k: e.k, g: clamp(e.g | 0, 0, 2), x: +e.x, y: +e.y, vx: +e.vx || 0, vy: +e.vy || 0 }, null, e.s != null ? e.s : slot);
+  wpnSpawn({ k: e.k, g: clamp(e.g | 0, 0, WPN_MAX - 1), x: +e.x, y: +e.y, vx: +e.vx || 0, vy: +e.vy || 0 }, null, e.s != null ? e.s : slot);
 }
 function wpnMine(run, s) { return s.owner === run || (s.owner == null && s.oslot != null && wpnSlotOf(run) === s.oslot && (run === G.run || run.netSlot != null)); }
 function wpnBlast(x, y, g, src) {
@@ -5423,10 +5487,12 @@ function wpnBlast(x, y, g, src) {
     if (d > R || run.state === 'done' || run.pitT > 0) continue;
     const f = 1 - d / R, ux = d > 0.1 ? dx / d : Math.cos(c.a), uy = d > 0.1 ? dy / d : Math.sin(c.a);
     c.vx += ux * imp * f; c.vy += uy * imp * f;
-    c.w += (Math.random() < 0.5 ? -1 : 1) * 2.4 * f;
-    if (!c.air && c.z <= 0.5) { c.air = true; c.vz = 60 + 50 * f; }
+    c.w += (Math.random() < 0.5 ? -1 : 1) * (3 + 0.4 * g) * f; c.hitT = Math.max(c.hitT || 0, 0.7 + 0.6 * f);
+    if (!c.air && c.z <= 0.5) { c.air = true; c.vz = 90 + 70 * f; }
     if (run === G.run || run === G.run2) { cam.shake = Math.min(1, cam.shake + 0.5 * f + 0.15); if (hasUI) UI.haptic(60); }
   }
+  spawnP(0, x, y, 2, 0, 0, 0, 0.18, R * 0.55, R * 0.9, '#fff2c2');           // the flash, then the ring of fire
+  for (let k = 0; k < 24; k++) { const a = k * TAU / 24; spawnP(0, x + Math.cos(a) * 8, y + Math.sin(a) * 8, 2, Math.cos(a) * R * 3.2, Math.sin(a) * R * 3.2, 6, 0.28, 3.5, 3, '#ff9a3c'); }
   for (let k = 0; k < 34; k++) { const a = Math.random() * TAU, s = 40 + Math.random() * 160; spawnP(0, x, y, 3, Math.cos(a) * s, Math.sin(a) * s, 30 + Math.random() * 40, 0.35 + Math.random() * 0.35, 3 + Math.random() * 3, 8, k < 12 ? '#fff2c2' : k < 24 ? '#ff9a3c' : '#7a6a5a'); }
   for (let k = 0; k < 12; k++) { const a = Math.random() * TAU, s = 80 + Math.random() * 120; spawnP(1, x, y, 4, Math.cos(a) * s, Math.sin(a) * s, 90 + Math.random() * 80, 0.6, 1.5, 0, '#ffd34d'); }
   if (hasUI) { const p = G.run.car; const near = Math.hypot(p.x - x, p.y - y); if (near < 500) Audio2.crash(Math.max(0.25, 1 - near / 500)); }
@@ -5470,9 +5536,11 @@ function wpnStep(dt) {
     }
     if (hit && s.k === 'sp') {
       const c = hit.car, v = Math.hypot(s.vx, s.vy) || 1, push = WPN_BY.sp.push[s.g];
-      c.vx += s.vx / v * push; c.vy += s.vy / v * push; c.w += (Math.random() - 0.5) * 0.9;
-      for (let k = 0; k < 4; k++) spawnP(1, s.x, s.y, 4, (Math.random() - 0.5) * 120, (Math.random() - 0.5) * 120, 60, 0.3, 1, 0, '#bff4ff');
-      if (hasUI && (hit === G.run || hit === G.run2)) { Audio2.knock(); cam.shake = Math.min(1, cam.shake + 0.05); }
+      c.vx += s.vx / v * push; c.vy += s.vy / v * push;
+      c.w += (Math.random() < 0.5 ? -1 : 1) * (0.9 + 0.25 * s.g); c.hitT = Math.max(c.hitT || 0, 0.28 + 0.04 * s.g);
+      for (let k = 0; k < 9; k++) spawnP(1, s.x, s.y, 4, (Math.random() - 0.5) * 220, (Math.random() - 0.5) * 220, 70 + Math.random() * 60, 0.35, 1.4, 0, k & 1 ? '#bff4ff' : '#ffffff');
+      spawnP(0, s.x, s.y, 5, 0, 0, 0, 0.12, 7, 10, '#8fe9ff');
+      if (hasUI && (hit === G.run || hit === G.run2)) { Audio2.knock(); cam.shake = Math.min(1, cam.shake + 0.12); UI.haptic(25); }
     }
     if (hit || wall || s.life <= 0) {
       if (s.k === 'ra') wpnBlast(s.x, s.y, s.g, s);
@@ -5489,6 +5557,7 @@ function wpnStep(dt) {
       const dx = c.x - m.x, dy = c.y - m.y;
       if (dx * dx + dy * dy < 200) {
         const W = WPN_BY.in; c.vx *= W.slow[m.g]; c.vy *= W.slow[m.g]; c.mireT = W.drag[m.g]; c.boostT = 0;
+        c.w += (Math.random() < 0.5 ? -1 : 1) * 1.6; c.hitT = Math.max(c.hitT || 0, 0.5);
         for (let k = 0; k < 14; k++) spawnP(1, m.x, m.y, 2, (Math.random() - 0.5) * 140, (Math.random() - 0.5) * 140, 50 + Math.random() * 50, 0.5, 1.6, 0, k & 1 ? '#7a3c8c' : '#c7f06a');
         if (hasUI && (run === G.run || run === G.run2)) { Audio2.splash(); UI.toast('Inhibitor · bogged down'); }
         gone = true; break;
@@ -5572,7 +5641,7 @@ function upFx(run) {
 }
 // ---------- pixel icons for parts and weapons: their own picture per part, a richer one per grade ----------
 const ICONS = {};
-const ICON_TINT = ['#5c6370', '#c0814a', '#c9d2dc', '#ffd34d'];
+const ICON_TINT = ['#5c6370', '#c0814a', '#c9d2dc', '#ffd34d', '#7fe0ff', '#d38bff'];
 function partIcon(id, lv, vis) {
   const key = id + lv + ':' + (vis == null ? '' : vis); if (ICONS[key]) return ICONS[key];
   if (typeof document === 'undefined' || !document.createElement) return '';
