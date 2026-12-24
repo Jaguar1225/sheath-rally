@@ -2873,7 +2873,7 @@ const scrX = (x, y) => cam.a * x + cam.c * y + cam.e;
 const scrY = (x, y) => cam.b * x + cam.d * y + cam.f;
 
 // ----- particles -----
-const PMAX = 420;
+const PMAX = 2400;   // room for every car's effects, shots and the circuit features drawn each frame
 const P = { n: 0, x: new Float32Array(PMAX), y: new Float32Array(PMAX), z: new Float32Array(PMAX), vx: new Float32Array(PMAX), vy: new Float32Array(PMAX), vz: new Float32Array(PMAX), life: new Float32Array(PMAX), max: new Float32Array(PMAX), size: new Float32Array(PMAX), grow: new Float32Array(PMAX), col: new Array(PMAX), kind: new Uint8Array(PMAX) };
 // kind 0 puff (fades, grows), 1 chip (solid, falls)
 function spawnP(kind, x, y, z, vx, vy, vz, life, size, grow, col) {
@@ -3418,7 +3418,7 @@ const UNLOCK_POS = 5;
 function defaultSave() {
   return {
     v: 1, credits: 0, owned: { pikku: 1 }, car: 'pikku', paint: {}, best: {}, paidMedal: {}, paidRally: {}, seen: {}, scoreV: 3, open: 0,
-    set: { vol: 0.8, music: 1, voice: 1, notes: 1, cam: 'fixed', camV: 2, auto: null, vib: 1, gfx: 1, mph: 0, ghost: 1, steer: 'buttons', assist: 1, wpnAi: 1, wpnDuel: 1 },
+    set: { vol: 0.8, music: 1, voice: 1, notes: 1, cam: 'fixed', camV: 2, auto: null, vib: 1, gfx: 1, mph: 0, ghost: 1, steer: 'buttons', assist: 1, wpnAi: 1, wpnDuel: 1, kart: 1 },
     stats: { runs: 0, dist: 0, air: 0, hits: 0, time: 0 }, stamp: 0,
   };
 }
@@ -3828,6 +3828,7 @@ const UI = (() => {
         '<div class="panel opt"><div><b>Auto accelerate</b><span>The car drives itself forward. You steer and brake</span></div><div class="seg">' + [[1, 'On'], [0, 'Off']].map(o => '<button data-a="set" data-k="auto" data-v="' + o[0] + '" class="' + (auto === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div></div>' +
         '<div class="panel opt"><div><b>Ghost car</b><span>Race your own best run</span></div>' + seg('ghost', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Weapons vs AI</b><span>Shots for the cars behind. F fires the weapon fitted in the Garage; driving and drifting charge it</span></div>' + seg('wpnAi', [[1, 'On'], [0, 'Off']]) + '</div>' +
+        '<div class="panel opt"><div><b>Circuit features</b><span>Dash pads, ramps, plasma vents and ion crystals on the circuits</span></div>' + seg('kart', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Weapons in duels</b><span>Player one F, player two \'</span></div>' + seg('wpnDuel', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Speed in</b></div>' + seg('mph', [[0, 'km/h'], [1, 'mph']]) + '</div>' +
         '<div class="panel opt"><div><b>Vibration</b><span>On phones that support it</span></div>' + seg('vib', [[1, 'On'], [0, 'Off']]) + '</div>' +
@@ -5824,6 +5825,132 @@ function partIcon(id, lv, vis) {
   return (ICONS[key] = cv.toDataURL());
 }
 
+// ==== 99_kart.js ====
+// Circuit features in the spirit of kart racing, laid out from each circuit's own straights and repeated every lap:
+//   dash pads: a strip of chevrons; over it the car gets a short boost
+//   ramps: a kicker across the road on a straight; the car takes off
+//   plasma vents: they erupt every few seconds; a car on one is thrown up and spun
+//   ion crystals: a row across the road; driving through one charges the weapon (weapons on)
+// On in every mode on circuits unless Settings turn them off; always on online, so every screen has the same track.
+const KART_PERIOD = 3.2, KART_ERUPT = 0.8;
+function kartLayout(tr) {
+  const C = tr.circuit, L = C.L, s0 = tr.startI, P = {}, Q = {};
+  // the bend over the next 20 steps at every point of the lap (clear of the line, the grid and the pit lane)
+  const lo = 200, hi = L - 260, bend = [];
+  for (let k = lo; k < hi; k++) { trackPoint(tr, s0 + k, 0, P); trackPoint(tr, s0 + k + 20, 0, Q); bend[k] = Math.abs(angDiff(Q.a, P.a)); }
+  const straightFor = (k, n) => { for (let j = k; j < k + n; j++) if (j >= hi || bend[j] > 0.06) return false; return true; };
+  const used = [], free = (k, gap) => used.every((u) => Math.abs(u - k) > gap), take = (k) => used.push(k);
+  const F = { pads: [], ramps: [], vents: [], gems: [] };
+  // dash pads where a corner opens up: the exit of each bend
+  for (let k = lo + 1; k < hi && F.pads.length < 5; k++) if (bend[k - 1] > 0.18 && bend[k] <= 0.18 && free(k, 70)) { F.pads.push([k + 8, (F.pads.length & 1 ? 0.35 : -0.35)]); take(k + 8); }
+  // ramps on the longest clean run (two if there is room), with room to land
+  const runs = []; let a0 = -1;
+  for (let k = lo; k <= hi; k++) { const st = k < hi && bend[k] <= 0.06; if (st && a0 < 0) a0 = k; if (!st && a0 >= 0) { runs.push([a0, k]); a0 = -1; } }
+  runs.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]));
+  for (const [ra, rb] of runs) {
+    if (F.ramps.length >= 2) break;
+    const k = ra + Math.min(30, (rb - ra) >> 2);
+    if (rb - k > 38 && free(k, 60)) { F.ramps.push(k); take(k); }
+  }
+  if (!F.ramps.length && runs.length) { const [ra, rb] = runs[0], k = (ra + rb) >> 1; if (free(k, 40)) { F.ramps.push(k); take(k); } }   // a short run still gets one
+  // crystals and vents on what is left: a row of crystals on the next runs, vents in pairs on the slow bends
+  for (const [ra, rb] of runs) {
+    if (F.gems.length >= 2) break;
+    const k = (ra + rb) >> 1; if (rb - ra > 30 && free(k, 50)) { F.gems.push(k); take(k); }
+  }
+  for (let k = lo + 40; k < hi && F.vents.length < 4; k += 3) if (bend[k] > 0.14 && free(k, 80)) { F.vents.push([k, -0.45], [k + 4, 0.45]); take(k); }
+  for (let k = lo + 40; k < hi && F.vents.length < 2; k += 3) if (bend[k] > 0.1 && free(k, 45)) { F.vents.push([k, -0.45], [k + 4, 0.45]); take(k); }
+  const out = { pads: [], ramps: [], vents: [], gems: [] };
+  for (let lp = 0; lp < C.laps; lp++) {
+    const b = s0 + lp * L;
+    for (const [k, o] of F.pads) out.pads.push(kartAt(tr, b + k, o, { cool: 0 }));
+    for (const k of F.ramps) out.ramps.push(kartAt(tr, b + k, 0, { i: b + k }));
+    for (const [k, o] of F.vents) out.vents.push(kartAt(tr, b + k, o, { ph: (k * 0.37) % KART_PERIOD }));
+    for (const k of F.gems) for (const o of [-0.55, 0, 0.55]) out.gems.push(kartAt(tr, b + k, o, { back: 0 }));
+  }
+  return out;
+}
+function kartAt(tr, i, o, extra) {
+  const P = {}, hw = tr.w[clamp(Math.round(i), 0, tr.n - 1)];
+  trackPoint(tr, i, o * hw, P);
+  return Object.assign({ x: P.x, y: P.y, a: P.a, i, hw }, extra);
+}
+function kartSetup(opts) {
+  const tr = G.W.track;
+  const on = tr.circuit && (opts.net || ((Save.d && Save.d.set) || {}).kart !== 0);
+  G.kart = on ? kartLayout(tr) : null;
+}
+// one physics step for the cars this screen drives
+function kartStep(dt) {
+  const K = G.kart; if (!K) return;
+  const t = G.time, runs = typeof wpnRuns === 'function' ? wpnRuns() : [G.run];
+  for (const run of runs) {
+    if (run.state !== 'run' || run.pitT > 0 || run.boxCall && run.boxCall.state !== 'called') continue;
+    const c = run.car, ca = Math.cos(c.a), sa = Math.sin(c.a);
+    const near = (f, along, side) => { const dx = c.x - f.x, dy = c.y - f.y, fa = Math.cos(f.a), fs = Math.sin(f.a); return Math.abs(dx * fa + dy * fs) < along && Math.abs(-dx * fs + dy * fa) < side; };
+    if (!c.air) {
+      for (const p of K.pads) if (near(p, 14, 15) && t - (run._padT || -9) > 0.6) {
+        run._padT = t; c.boostT = Math.max(c.boostT, 0.85);
+        const v = Math.hypot(c.vx, c.vy) || 1; c.vx += c.vx / v * 40; c.vy += c.vy / v * 40;
+        if (run === G.run || run === G.run2) { Audio2.whoosh(); cam.shake = Math.min(1, cam.shake + 0.08); }
+      }
+      for (const r of K.ramps) if (c.speed > 70 && near(r, 6, r.hw)) {
+        c.air = true; c.vz = Math.min(200, 70 + c.speed * 0.45); c.z = 0.1;
+        if (run === G.run || run === G.run2) Audio2.whoosh();
+      }
+      for (const v of K.vents) {
+        const ph = (t + v.ph) % KART_PERIOD; if (ph > KART_ERUPT) continue;
+        if ((c.x - v.x) ** 2 + (c.y - v.y) ** 2 < 22 * 22) {
+          c.air = true; c.vz = 150; c.z = 0.1; c.vx *= 0.75; c.vy *= 0.75; c.w += (Math.random() < 0.5 ? -1 : 1) * 3.5; c.hitT = Math.max(c.hitT || 0, 0.6);
+          if (run === G.run || run === G.run2) { Audio2.crash(0.5); cam.shake = Math.min(1, cam.shake + 0.4); if (hasUI) UI.toast('Plasma vent!'); }
+        }
+      }
+    }
+    if (G.wpn && run.wp) for (const gm of K.gems) if (t > gm.back && (c.x - gm.x) ** 2 + (c.y - gm.y) ** 2 < 15 * 15) {
+      gm.back = t + 6;
+      const s = run.wp.list[0], add = s.w.id === 'sp' ? 8 : 0.6;
+      s.ammo = Math.min(s.w.ammo[s.g], s.ammo + add);
+      for (let k = 0; k < 10; k++) spawnP(1, gm.x, gm.y, 6, (Math.random() - 0.5) * 140, (Math.random() - 0.5) * 140, 80, 0.4, 1.4, 0, '#d38bff');
+      if (run === G.run || run === G.run2) Audio2.knock();
+    }
+  }
+}
+// the picture: everything near the camera, drawn with particles every frame
+function kartFrame() {
+  const K = G.kart; if (!K) return;
+  const t = G.time, cx = G.run.car.x, cy = G.run.car.y, R2 = 700 * 700;
+  const near = (f) => (f.x - cx) ** 2 + (f.y - cy) ** 2 < R2;
+  for (const p of K.pads) if (near(p)) {
+    const ca = Math.cos(p.a), sa = Math.sin(p.a), lit = ((t * 6) | 0) % 3;
+    spawnP(0, p.x, p.y, 0.2, 0, 0, 0, 0.04, 15, 0, 'rgba(60,170,255,0.28)');
+    for (let r = 0; r < 3; r++) for (const s of [-1, 1]) for (let k = 0; k < 4; k++) {
+      const al = -11 + r * 10 - k * 2.6, sd = s * (1.5 + k * 3.6);
+      spawnP(0, p.x + ca * al - sa * sd, p.y + sa * al + ca * sd, 0.4, 0, 0, 0, 0.04, 3, 0, r === lit ? '#ffffff' : '#4fc3ff');
+    }
+  }
+  for (const r of K.ramps) if (near(r)) {
+    const ca = Math.cos(r.a), sa = Math.sin(r.a);
+    for (let k = -r.hw + 4; k <= r.hw - 4; k += 6) for (let d = 0; d < 3; d++) {
+      const al = -10 + d * 5, x = r.x + ca * al - sa * k, y = r.y + sa * al + ca * k;
+      spawnP(0, x, y, 0.5 + d * 2, 0, 0, 0, 0.04, 2.6, 0, ((k / 6 | 0) + d) & 1 ? '#ffd34d' : '#2a2d33');
+    }
+  }
+  for (const v of K.vents) if (near(v)) {
+    const ph = (t + v.ph) % KART_PERIOD, up = ph < KART_ERUPT, warn = ph > KART_PERIOD - 0.9;
+    spawnP(0, v.x, v.y, 0.3, 0, 0, 0, 0.04, 14, 0, up ? '#ff5ad1' : warn ? (((t * 10) | 0) & 1 ? '#ff5ad1' : '#5a2a6e') : '#4a2a62');
+    spawnP(0, v.x, v.y, 0.35, 0, 0, 0, 0.04, 10, 0, '#1c1424');
+    for (let k = 0; k < 6; k++) { const a = k * TAU / 6 + t; spawnP(0, v.x + Math.cos(a) * 11, v.y + Math.sin(a) * 11, 0.4, 0, 0, 0, 0.04, 1.6, 0, up || warn ? '#ffb0f0' : '#8a5aa6'); }
+    if (up) for (let k = 0; k < 4; k++) spawnP(0, v.x + (Math.random() - 0.5) * 16, v.y + (Math.random() - 0.5) * 16, 2, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, 160 + Math.random() * 120, 0.5, 3.5, 6, k & 1 ? '#ff8ae6' : '#c9a6ff');
+    else if (warn && Math.random() < 0.4) spawnP(0, v.x, v.y, 1, 0, 0, 40, 0.4, 2, 3, '#ff8ae6');
+  }
+  if (G.wpn) for (const gm of K.gems) if (t > gm.back && near(gm)) {
+    const bob = 5 + Math.sin(t * 4 + gm.x) * 2;
+    spawnP(0, gm.x, gm.y, 0.3, 0, 0, 0, 0.04, 7, 0, 'rgba(211,139,255,0.3)');
+    spawnP(0, gm.x, gm.y, bob, 0, 0, 0, 0.04, 4.5, 0, '#d38bff');
+    spawnP(0, gm.x, gm.y, bob + 3, 0, 0, 0, 0.04, 2, 0, '#ffffff');
+  }
+}
+
 // ==== 93_rl.js ====
 // The learned driver (sheath-rally/rl). Training runs this same code in Node (rl/game.js loads this file), so what the
 // policy saw while learning is exactly what it sees here. Keep rl/env.js's reward next to these if anything changes.
@@ -6283,7 +6410,7 @@ function loadStage(stageId, carId, paint, opts) {
         G.ai = null; G._lapKey = null;
         if (opts.ai) { setupAi(W, opts.ai); G.ai.run_name = opts.ai.run; }
         if (opts.net && opts.net.bots && opts.net.bots.length) setupNetAi(W, opts.net.bots, opts.net.ai);
-        wpnSetup(opts);
+        wpnSetup(opts); kartSetup(opts);
         // circuit weather: one timeline for every car in the race (online: seeded by the room so all screens agree)
         G.wxTL = null; wx.wetTint = null;
         if (W.track.circuit) {
@@ -6337,6 +6464,7 @@ function stepGame(dt) {
     if (G.ai) { aiStep(); aiCollide(); }
     if (G.run2) duelStep();
     if (G.wpn) wpnStep(DT);
+    if (G.kart) kartStep(DT);
     if (G.attract && run.state === 'done' && run.doneT > 2.5) { G.run = makeRun(G.W, run.car.spec.id, 0); debris.length = 0; return; }
   }
   if (G.ghostRec && run.state !== 'count') {
@@ -6355,6 +6483,7 @@ function stepGame(dt) {
   crewFrame();
   if (G.ai) for (const c of G.ai.cars) { const s0 = G.run; G.run = c.run; carEffects(G, dt); G.run = s0; }   // their boosts, dust and marks too
   if (G.net) for (const o of NET.cars) if (!o.local) remoteFx(o);
+  if (G.kart) kartFrame();
   if (G.wpn || G.shots && G.shots.length) wpnFrame(dt); else if (hasUI) { const e = document.getElementById('h-wpn'); if (e && !e.hidden) e.hidden = true; }
   if (G.W.track.circuit && G.state === 'race') { lapHud(); wxHud(dt); }
   { const e = document.getElementById('h-wx'); if (e) { const on = !!G.wxTL && G.state === 'race' && !G.run2; if (e.hidden === on) e.hidden = !on; } }
