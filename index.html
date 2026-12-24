@@ -3699,10 +3699,10 @@ const UI = (() => {
   };
   const wpnPanel = () => {
     const own = wpnOwned(), eq = Save.d.weq, cr = Save.d.credits;
-    return '<div class="uslot"><div class="pix ush">Weapons · ammo refills at a pit stop</div>' + WEAPONS.map((w) => {
+    return '<div class="uslot"><div class="pix ush">Weapon · one fitted, carried all race · ammo refills at a pit stop</div>' + WEAPONS.map((w) => {
       const lv = own[w.id] || 0, on = eq.indexOf(w.id) >= 0, next = w.price[lv];
       const buy = lv >= 3 ? '' : '<button class="btn sm" data-a="wbuy" data-v="' + w.id + '"' + (cr >= next ? '' : ' disabled') + '>' + (lv ? GRADE[lv] + ' · ' : '') + fmtCr(next) + '</button>';
-      const fit = lv ? '<button class="btn sm' + (on ? ' on' : '') + '" data-a="wequip" data-v="' + w.id + '">' + (on ? 'Carried' : 'Carry') + '</button>' : '';
+      const fit = lv ? '<button class="btn sm' + (on ? ' on' : '') + '" data-a="wequip" data-v="' + w.id + '">' + (on ? 'Fitted' : 'Fit') + '</button>' : '';
       const stat = w.id === 'sp' ? w.ammo[Math.max(0, lv - 1)] + ' ions' : w.id === 'ra' ? w.ammo[Math.max(0, lv - 1)] + ' shells' : w.ammo[Math.max(0, lv - 1)] + ' mites';
       return '<div class="up' + (on ? ' fitted' : '') + '"><img class="pico t' + lv + '" src="' + partIcon(w.id, Math.max(1, lv)) + '" alt=""><div><b>' + w.name + (lv ? ' ' + GRADE[lv - 1] : '') + '</b><span>' + w.what + (lv ? ' · ' + stat : ' · not owned') + '</span></div>' + fit + buy + '</div>';
     }).join('') + '</div>';
@@ -3775,8 +3775,8 @@ const UI = (() => {
         '<div class="panel opt"><div><b>Camera</b><span>Fixed keeps north up and leans a little with the car. Steady follows the road. Tight stays locked behind the car</span></div>' + seg('cam', [['fixed', 'Fixed'], ['chase', 'Steady'], ['tight', 'Tight']]) + '</div>' +
         '<div class="panel opt"><div><b>Auto accelerate</b><span>The car drives itself forward. You steer and brake</span></div><div class="seg">' + [[1, 'On'], [0, 'Off']].map(o => '<button data-a="set" data-k="auto" data-v="' + o[0] + '" class="' + (auto === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div></div>' +
         '<div class="panel opt"><div><b>Ghost car</b><span>Race your own best run</span></div>' + seg('ghost', [[1, 'On'], [0, 'Off']]) + '</div>' +
-        '<div class="panel opt"><div><b>Weapons vs AI</b><span>Shots for the cars behind. F fires, V switches</span></div>' + seg('wpnAi', [[1, 'On'], [0, 'Off']]) + '</div>' +
-        '<div class="panel opt"><div><b>Weapons in duels</b><span>Player one F and G, player two \' and ;</span></div>' + seg('wpnDuel', [[1, 'On'], [0, 'Off']]) + '</div>' +
+        '<div class="panel opt"><div><b>Weapons vs AI</b><span>Shots for the cars behind. F fires the weapon fitted in the Garage</span></div>' + seg('wpnAi', [[1, 'On'], [0, 'Off']]) + '</div>' +
+        '<div class="panel opt"><div><b>Weapons in duels</b><span>Player one F, player two \'</span></div>' + seg('wpnDuel', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Speed in</b></div>' + seg('mph', [[0, 'km/h'], [1, 'mph']]) + '</div>' +
         '<div class="panel opt"><div><b>Vibration</b><span>On phones that support it</span></div>' + seg('vib', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Shadows</b><span>Turn off if the game runs slowly</span></div>' + seg('gfx', [[1, 'On'], [0, 'Off']]) + '</div>' +
@@ -3838,7 +3838,7 @@ const UI = (() => {
         : '<button class="btn go" data-a="nready">' + (me.ready ? 'Not ready' : 'Ready') + '<small>The host starts the race</small></button>';
       return '<section class="screen">' + bar(E(v.name), 'nleave', '<span></span>') + '<div class="scroll"><div class="wrap"><div class="res"><div style="display:flex;flex-direction:column;gap:10px">' +
         '<div class="panel nstage"><canvas width="120" height="120" data-mini="' + st.id + '"></canvas><div><span class="pix ss">' + st.country.rally + ' · SS' + (st.si + 1) + ' · ' + kmOf(miniOf(st).len).toFixed(1) + ' km</span><b style="display:block;font-size:20px">' + st.name + '</b><div class="note">' + TOD_NAME[st.tod] + ' · ' + WX_NAME[st.weather] + '</div></div></div>' + ctl + '</div>' +
-        '<div class="panel side"><h3>Drivers ' + v.players.length + ' / 8</h3><table class="board"><tbody>' + rows + '</tbody></table><p class="note">Your car: ' + CAR_BY_ID[me.car || Save.d.car].name + '. Leave and change it in the Garage if you want another. ' + (v.upgrades ? 'Bought parts count in this room.' : 'Everybody races stock: parts are off in this room.') + (v.weapons ? ' Weapons are on: F fires, V switches.' : '') + '</p></div></div></div></div></section>';
+        '<div class="panel side"><h3>Drivers ' + v.players.length + ' / 8</h3><table class="board"><tbody>' + rows + '</tbody></table><p class="note">Your car: ' + CAR_BY_ID[me.car || Save.d.car].name + '. Leave and change it in the Garage if you want another. ' + (v.upgrades ? 'Bought parts count in this room.' : 'Everybody races stock: parts are off in this room.') + (v.weapons ? ' Weapons are on: F fires the one fitted in your Garage.' : '') + '</p></div></div></div></div></section>';
     },
     npause() {
       const st = G.W.stage;
@@ -3928,8 +3928,8 @@ const UI = (() => {
       case 'pequip': { const p = PART_BY[v], P = partsSave();
         if (p && P.own[p.id]) { if (P.eq[p.slot] === p.id) { delete P.eq[p.slot]; toast('Stock ' + p.slot); } else { P.eq[p.slot] = p.id; toast(p.name + ' fitted'); } Save.store(); Audio2.click(); show('garage'); } } break;
       case 'wbuy': { const w = WPN_BY[v], own = wpnOwned(), lv = own[v] || 0;
-        if (w && lv < 3 && Save.d.credits >= w.price[lv]) { Save.d.credits -= w.price[lv]; own[v] = lv + 1; if (Save.d.weq.indexOf(v) < 0) Save.d.weq.push(v); Save.store(); Audio2.buy(); toast(w.name + ' ' + GRADE[lv]); show('garage'); } else Audio2.deny(); } break;
-      case 'wequip': { wpnOwned(); const q = Save.d.weq, i = q.indexOf(v); if (i >= 0) q.splice(i, 1); else q.push(v); Save.store(); Audio2.click(); show('garage'); } break;
+        if (w && lv < 3 && Save.d.credits >= w.price[lv]) { Save.d.credits -= w.price[lv]; own[v] = lv + 1; Save.d.weq = [v]; Save.store(); Audio2.buy(); toast(w.name + ' ' + GRADE[lv]); show('garage'); } else Audio2.deny(); } break;
+      case 'wequip': { const own = wpnOwned(); if (own[v]) { Save.d.weq = [v]; Save.store(); Audio2.click(); toast(WPN_BY[v].name + ' fitted'); show('garage'); } } break;
       case 'gbuy': { const c = CARS[garageIdx]; if (Save.d.credits >= c.price) { Save.d.credits -= c.price; Save.d.owned[c.id] = 1; Save.d.car = c.id; Save.store(); Audio2.buy(); show('garage'); } else Audio2.deny(); } break;
       case 'settings': Audio2.click(); confirmReset = false; show('settings', v || 'title'); break;
       case 'set': {
@@ -4109,8 +4109,8 @@ const UI = (() => {
   U.finish = (run) => { if (G.attract) return; NET.solo(run); results = bankRun(run); soloPodium(results, run); $('h-notes').innerHTML = ''; noteKey = ''; toast('Finish'); Audio2.call([results.medal === 3 ? 'done_gold' : results.newBest && results.prev != null ? 'done_best' : results.medal === 2 ? 'done_silver' : results.medal === 1 ? 'done_bronze' : 'done_ok']); };
   function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); toastT = 1.8; }
   U.toast = toast;
-  // weapons: hold to fire, a press to switch. Alone F and V; in a duel F and G for player one, ' and ; for player two
-  U.wpnKeys = (p) => p === 2 ? { f: !!(RAW.Quote || RAW.Numpad0), c: !!(RAW.Semicolon || RAW.NumpadDecimal) } : p === 1 ? { f: !!RAW.KeyF, c: !!RAW.KeyG } : { f: !!(RAW.KeyF || (pad.on && pad.fire)), c: !!RAW.KeyV };
+  // weapons: F fires (player two in a duel: ' or Numpad 0, a pad: Y)
+  U.wpnKeys = (p) => p === 2 ? { f: !!(RAW.Quote || RAW.Numpad0) } : { f: !!(RAW.KeyF || (p !== 1 && pad.on && pad.fire)) };
   U.readInput2 = (inp) => { inp.steer = (RAW.ArrowRight ? 1 : 0) - (RAW.ArrowLeft ? 1 : 0); inp.thr = RAW.ArrowUp ? 1 : 0; inp.brk = RAW.ArrowDown ? 1 : 0; inp.hb = !!(RAW.ShiftRight || RAW.Slash); inp.boost = !!(RAW.Enter || RAW.Period); };
   // Q, the tyre panel or pad up: during the countdown it sets the starting tyre, after that the tyre for the next pit stop
   function cycleTyre() {
@@ -5346,11 +5346,17 @@ const WEAPONS = [
 const WPN_BY = WEAPONS.reduce((m, w) => (m[w.id] = w, m), {});
 const WPN_STOCK = { sp: 1, ra: 1, in: 1 };
 const GRADE = ['I', 'II', 'III'];
-// the Ion sputter I comes with the first car; levels: 0 not owned, 1..3 grade
-function wpnOwned() { const d = Save.d; d.wpn = d.wpn || { sp: 1 }; d.weq = d.weq || ['sp']; return d.wpn; }
+// the Ion sputter I comes with the first car; levels: 0 not owned, 1..3 grade. One weapon is fitted (Save.d.weq,
+// a one-entry list) and that is the one the car carries the whole race: no switching on the road.
+function wpnOwned() {
+  const d = Save.d; d.wpn = d.wpn || { sp: 1 };
+  if (!Array.isArray(d.weq) || !d.weq.length || !d.wpn[d.weq[0]]) d.weq = [Object.keys(d.wpn).find((k) => d.wpn[k] > 0) || 'sp'];
+  if (d.weq.length > 1) d.weq = d.weq.slice(-1);
+  return d.wpn;
+}
 function wpnLoadout(run, lv, eq) {
   const list = WEAPONS.filter((w) => eq.indexOf(w.id) >= 0 && (lv[w.id] || 0) > 0).map((w) => ({ w, g: lv[w.id] - 1, ammo: w.ammo[lv[w.id] - 1] }));
-  run.wp = list.length ? { list, sel: 0, cool: 0, hold: 0, aiT: 1.5, sw: false } : null;
+  run.wp = list.length ? { list: list.slice(0, 1), sel: 0, cool: 0, hold: 0, aiT: 1.5 } : null;
 }
 function wpnRefill(run) { if (run.wp) for (const s of run.wp.list) s.ammo = s.w.ammo[s.g]; }
 function wpnModeOn(opts) {
@@ -5365,10 +5371,11 @@ function wpnSetup(opts) {
   G.wpn = wpnModeOn(opts);
   if (!G.wpn) { G.run.wp = null; return; }
   const stock = opts.net && !opts.net.upgrades, own = wpnOwned();
-  const lv = stock ? WPN_STOCK : own, eq = stock ? ['sp', 'ra', 'in'] : Save.d.weq;
+  const lv = stock ? WPN_STOCK : own, eq = Save.d.weq;           // a stock room: the same weapon at grade I
   wpnLoadout(G.run, lv, eq);
   if (G.run2) wpnLoadout(G.run2, lv, eq);
-  if (G.ai) for (const c of G.ai.cars) wpnLoadout(c.run, WPN_STOCK, ['sp', 'ra', 'in']);
+  // each AI car is given one weapon at the start and keeps it
+  if (G.ai) G.ai.cars.forEach((c, i) => wpnLoadout(c.run, WPN_STOCK, [WEAPONS[(i + (Math.random() * 3 | 0)) % 3].id]));
 }
 function wpnRuns() {
   const r = [G.run];
@@ -5419,14 +5426,12 @@ function wpnBlast(x, y, g, src) {
 // one physics step: triggers, the computer drivers, shots, mites, slowed cars, refills
 function wpnStep(dt) {
   const runs = wpnRuns();
-  // people: hold to fire, a press to switch
+  // people: hold to stream ions, a press for a shell or a mite
   if (hasUI && !G.attract && !G.auto) {
     const ps = G.run2 ? [[G.run, 1], [G.run2, 2]] : [[G.run, 0]];
     for (const [run, p] of ps) {
       const wp = run.wp; if (!wp) continue;
       const k = UI.wpnKeys(p);
-      if (k.c && !wp.sw) { wp.sel = (wp.sel + 1) % wp.list.length; if (hasUI && wp.list.length > 1) UI.toast(wpnLabel(wp.list[wp.sel])); }
-      wp.sw = k.c;
       if (k.f && (wp.list[wp.sel].w.id === 'sp' || !wp.held)) wpnFire(run);
       wp.held = k.f;
     }
@@ -5499,7 +5504,7 @@ function wpnAi(run, field, dt) {
     if (along > 20 && along < 320 && Math.abs(side) < 10 + along * 0.1) ad = Math.min(ad, along);
     if (along < -10 && along > -170 && Math.abs(side) < 16) bd = Math.min(bd, -along);
   }
-  const pick = (id) => { const k = wp.list.findIndex((s) => s.w.id === id && s.ammo > 0); if (k < 0) return false; wp.sel = k; return true; };
+  const pick = (id) => { const s0 = wp.list[0]; return s0.w.id === id && s0.ammo > 0; };   // the one it carries
   if (ad < 230 && Math.random() < 0.3 && pick('ra')) { wpnFire(run); return; }
   if (ad < 320 && Math.random() < 0.6 && pick('sp')) { wp.hold = 0.35 + Math.random() * 0.4; return; }
   if (bd < 170 && Math.random() < 0.35 && pick('in')) wpnFire(run);
@@ -5523,7 +5528,7 @@ function wpnFrame(dt) {
   if (e.hidden === !!show) e.hidden = !show;
   if (!show) return;
   const one = (run, keys) => { const wp = run.wp; if (!wp) return ''; const s = wp.list[wp.sel]; return '<div class="w"><img src="' + partIcon(s.w.id, s.g + 1) + '" alt=""><div><b>' + s.w.name + ' ' + GRADE[s.g] + '</b><span>' + (s.ammo > 0 ? s.ammo + ' left' : 'Empty · refill at a pit stop') + '</span></div><i>' + keys + '</i></div>'; };
-  const html = G.run2 ? one(G.run, 'F · G') + one(G.run2, "' · ;") : one(G.run, 'F fire · V switch');
+  const html = G.run2 ? one(G.run, 'F') + one(G.run2, "'") : one(G.run, 'F fire');
   if (e._h !== html) { e._h = html; e.innerHTML = html; }
 }
 // boost flames and upgrade looks on the cars this screen does not drive itself: the remote ones
