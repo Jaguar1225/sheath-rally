@@ -49,6 +49,8 @@ button:focus-visible,.swatch:focus-visible{outline:3px solid var(--sun);outline-
 #h-wpn{left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 14px);display:flex;gap:10px;padding:0}
 #h-wpn .w{display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(13,15,21,.72);border-radius:10px;color:var(--paper)}
 .hull.chg{height:3px;margin:3px 0 0}.hull.chg em{background:#8fe9ff}.hull.heat{height:3px;margin:2px 0 0}#h-wpn u{text-decoration:none;color:#ff6a6a}
+@keyframes popup{0%{opacity:0;margin-top:6px}20%{opacity:1;margin-top:0}100%{opacity:0;margin-top:-18px}}
+.ntag.pop{background:#ffd34d;color:#111;font-weight:700;animation:popup .7s ease-out forwards}
 .ntag.lock{outline:2px solid #ff5a5a;outline-offset:2px;color:#ffb0b0}
 .hull{width:150px;height:6px;margin:4px 0 2px;background:rgba(255,255,255,.12);border-radius:3px;overflow:hidden}.hull em{display:block;height:100%;transition:width .15s}
 .ntag .hp{display:block;height:3px;margin-top:2px;background:rgba(255,255,255,.15);border-radius:2px;overflow:hidden}.ntag .hp i{display:block;height:100%}
@@ -2464,7 +2466,7 @@ function stepCar(run, car, inp, dt, fx) {
       else if (run.state === 'run' || run.state === 'free') vf = Math.max(-80, vf - 130 * trac * car.brk * dt);
     }
     if (!(car.brk > 0)) car.bite = 0;
-    if (car.hb) vf -= sign(vf) * Math.min(Math.abs(vf), 110 * lat * dt);
+    if (car.hb) vf -= sign(vf) * Math.min(Math.abs(vf), 110 * lat * dt * (car.kdrift > 0 ? 0.25 : 1));   // kdrift: a hop drift keeps its speed
     vf -= vf * (0.01 + (drag > 0.5 ? drag * 1.6 : drag * 0.15)) * dt; // road surfaces cost a little top speed; off road and water cost a lot
     if (car.thr === 0 && car.brk === 0) vf -= sign(vf) * Math.min(Math.abs(vf), 14 * dt);
     // sideways grip
@@ -4163,6 +4165,13 @@ const UI = (() => {
   function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); toastT = 1.8; }
   U.toast = toast;
   // weapons: F fires (player two in a duel: ' or Numpad 0, a pad: Y)
+  U.flashTag = (txt) => {
+    const box = document.getElementById('h-tags'); if (!box) return;
+    const e = document.createElement('div'); e.className = 'ntag pop'; e.textContent = txt; box.appendChild(e);
+    const dpr = Math.min(3, window.devicePixelRatio || 1), f = V.k / dpr, q = G.run.car;
+    e.style.transform = 'translate(' + Math.round((scrX(q.x, q.y) - 1) * f) + 'px,' + Math.round((scrY(q.x, q.y) - q.z - 40) * f) + 'px) translate(-50%,-100%)';
+    setTimeout(() => e.remove(), 700);
+  };
   U.wpnKeys = (p) => p === 2 ? { f: !!(RAW.Quote || RAW.Numpad0) } : { f: !!(RAW.KeyF || (p !== 1 && pad.on && pad.fire)) };
   U.readInput2 = (inp) => { inp.steer = (RAW.ArrowRight ? 1 : 0) - (RAW.ArrowLeft ? 1 : 0); inp.thr = RAW.ArrowUp ? 1 : 0; inp.brk = RAW.ArrowDown ? 1 : 0; inp.hb = !!(RAW.ShiftRight || RAW.Slash); inp.boost = !!(RAW.Enter || RAW.Period); };
   // Q, the tyre panel or pad up: during the countdown it sets the starting tyre, after that the tyre for the next pit stop
@@ -4802,7 +4811,7 @@ function duelCollide(a, b) {
 }
 function duelStep() {
   const r2 = G.run2, inp = G.input2;
-  if (hasUI) { UI.readInput2(inp); softenSteer(r2, inp); }
+  if (hasUI) { UI.readInput2(inp); softenSteer(r2, inp); driftAssist(r2, inp); }
   stepRun(r2, inp, FXD2);
   duelCollide(G.run.car, r2.car);
   const a = G.run, b = r2;
@@ -5951,6 +5960,43 @@ function kartFrame() {
   }
 }
 
+// ==== drift hop and instant boost (kart racing feel; people only, the learned drivers never see it) ====
+//   hop: press the handbrake while steering at speed: a small hop that swings the tail round into the drift
+//   instant boost: hold a drift for a moment; as it straightens there is a short window (sparks at the back):
+//   lift and press the throttle again in it for a burst of boost
+function driftAssist(run, inp) {
+  const c = run.car, hbE = inp.hb && !run._hbP, thE = inp.thr > 0.5 && !(run._thP > 0.5);
+  run._hbP = inp.hb; run._thP = inp.thr;
+  if (run.state !== 'run' || run.pitT > 0 || run.boxCall) { run._drift = 0; run._ib = 0; return; }
+  if (hbE && Math.abs(inp.steer) > 0.3 && c.speed > 90 && !c.air && c.z <= 0.5) {
+    c.air = true; c.vz = 46; c.z = 0.1; c.w += Math.sign(inp.steer) * 1.1; c.kdrift = 1.2;
+    for (let k = 0; k < 6; k++) spawnP(0, c.x + (Math.random() - 0.5) * 14, c.y + (Math.random() - 0.5) * 14, 1, (Math.random() - 0.5) * 50, (Math.random() - 0.5) * 50, 20, 0.35, 3, 5, '#d8d2c8');
+  }
+  // a hop drift carries its speed: the travel bends round towards where the car points, losing little
+  if (c.kdrift > 0) {
+    if (inp.hb && c.slip > 12) c.kdrift = Math.max(c.kdrift, 0.25); else c.kdrift -= DT;
+    // the slide stays a slide, but the speed it would scrub off is mostly given back
+    const v = Math.hypot(c.vx, c.vy), keep = (run._kv || v) * (1 - 0.12 * DT);
+    if (!c.air && v > 20 && v < keep) { c.vx *= keep / v; c.vy *= keep / v; }
+  }
+  run._kv = Math.hypot(c.vx, c.vy);
+  if (c.slip > 22 && c.speed > 70 && !c.air) { run._drift = (run._drift || 0) + DT; run._ib = 0; }
+  else if (run._drift > 0.25 && c.slip < 14) { run._ib = 0.4; run._drift = 0; }
+  else if (!(c.slip > 12)) run._drift = 0;
+  if (run._ib > 0) {
+    run._ib -= DT;
+    const ca = Math.cos(c.a), sa = Math.sin(c.a);
+    if (Math.random() < 0.6) spawnP(1, c.x - ca * 14 + (Math.random() - 0.5) * 10, c.y - sa * 14 + (Math.random() - 0.5) * 10, 2, (Math.random() - 0.5) * 80, (Math.random() - 0.5) * 80, 50, 0.25, 1.2, 0, '#fff3a0');
+    if (thE) {
+      run._ib = 0; c.boostT = Math.max(c.boostT, 0.55);
+      const v = Math.hypot(c.vx, c.vy) || 1; c.vx += c.vx / v * 30; c.vy += c.vy / v * 30;
+      for (let k = 0; k < 14; k++) spawnP(0, c.x - ca * 16, c.y - sa * 16, 3, -ca * 140 + (Math.random() - 0.5) * 60, -sa * 140 + (Math.random() - 0.5) * 60, 10, 0.3, 3, 4, k & 1 ? '#fff6b0' : '#8fdcff');
+      run.ibN = (run.ibN || 0) + 1;
+      if (hasUI) { Audio2.whoosh(); UI.flashTag && UI.flashTag('Instant boost'); }
+    }
+  }
+}
+
 // ==== 93_rl.js ====
 // The learned driver (sheath-rally/rl). Training runs this same code in Node (rl/game.js loads this file), so what the
 // policy saw while learning is exactly what it sees here. Keep rl/env.js's reward next to these if anything changes.
@@ -6456,7 +6502,7 @@ function stepGame(dt) {
   while (G.acc >= DT) {
     G.acc -= DT;
     car0._px = car0.x; car0._py = car0.y; car0._pa = car0.a;
-    if (G.attract || G.auto) botDrive(run, G.auto || 0.8, inp); else if (hasUI) { UI.readInput(inp); softenSteer(run, inp); }
+    if (G.attract || G.auto) botDrive(run, G.auto || 0.8, inp); else if (hasUI) { UI.readInput(inp); softenSteer(run, inp); driftAssist(run, inp); }
     if (G.attract && run.state === 'count') run.count = Math.min(run.count, 0.5);
     if (G.net) netHoldCount(run);
     stepRun(run, inp, G.net ? FXN : G.run2 ? FXD : FX);
