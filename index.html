@@ -48,6 +48,8 @@ button:focus-visible,.swatch:focus-visible{outline:3px solid var(--sun);outline-
 .up.fitted{background:rgba(255,211,77,.07);border-radius:8px}.up .btn.sm.on{background:var(--sun);color:#111}
 #h-wpn{left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 14px);display:flex;gap:10px;padding:0}
 #h-wpn .w{display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(13,15,21,.72);border-radius:10px;color:var(--paper)}
+.hull.chg{height:3px;margin:3px 0 0}.hull.chg em{background:#8fe9ff}.hull.heat{height:3px;margin:2px 0 0}#h-wpn u{text-decoration:none;color:#ff6a6a}
+.ntag.lock{outline:2px solid #ff5a5a;outline-offset:2px;color:#ffb0b0}
 .hull{width:150px;height:6px;margin:4px 0 2px;background:rgba(255,255,255,.12);border-radius:3px;overflow:hidden}.hull em{display:block;height:100%;transition:width .15s}
 .ntag .hp{display:block;height:3px;margin-top:2px;background:rgba(255,255,255,.15);border-radius:2px;overflow:hidden}.ntag .hp i{display:block;height:100%}
 #h-wpn img{width:30px;height:30px;image-rendering:pixelated}#h-wpn b{display:block;font-size:13px}#h-wpn span{display:block;font-size:11px;color:var(--mute)}#h-wpn i{font-style:normal;font-size:10px;color:var(--mute);margin-left:6px}
@@ -3825,7 +3827,7 @@ const UI = (() => {
         '<div class="panel opt"><div><b>Camera</b><span>Fixed keeps north up and leans a little with the car. Steady follows the road. Tight stays locked behind the car</span></div>' + seg('cam', [['fixed', 'Fixed'], ['chase', 'Steady'], ['tight', 'Tight']]) + '</div>' +
         '<div class="panel opt"><div><b>Auto accelerate</b><span>The car drives itself forward. You steer and brake</span></div><div class="seg">' + [[1, 'On'], [0, 'Off']].map(o => '<button data-a="set" data-k="auto" data-v="' + o[0] + '" class="' + (auto === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div></div>' +
         '<div class="panel opt"><div><b>Ghost car</b><span>Race your own best run</span></div>' + seg('ghost', [[1, 'On'], [0, 'Off']]) + '</div>' +
-        '<div class="panel opt"><div><b>Weapons vs AI</b><span>Shots for the cars behind. F fires the weapon fitted in the Garage</span></div>' + seg('wpnAi', [[1, 'On'], [0, 'Off']]) + '</div>' +
+        '<div class="panel opt"><div><b>Weapons vs AI</b><span>Shots for the cars behind. F fires the weapon fitted in the Garage; driving and drifting charge it</span></div>' + seg('wpnAi', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Weapons in duels</b><span>Player one F, player two \'</span></div>' + seg('wpnDuel', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Speed in</b></div>' + seg('mph', [[0, 'km/h'], [1, 'mph']]) + '</div>' +
         '<div class="panel opt"><div><b>Vibration</b><span>On phones that support it</span></div>' + seg('vib', [[1, 'On'], [0, 'Off']]) + '</div>' +
@@ -5430,10 +5432,48 @@ function wpnOwned() {
   return d.wpn;
 }
 function wpnLoadout(run, lv, eq) {
-  const list = WEAPONS.filter((w) => eq.indexOf(w.id) >= 0 && (lv[w.id] || 0) > 0).map((w) => ({ w, g: lv[w.id] - 1, ammo: w.ammo[lv[w.id] - 1] }));
+  // the race starts with an empty magazine: driving fills it (wpnCharge), a pit stop fills it all the way
+  const list = WEAPONS.filter((w) => eq.indexOf(w.id) >= 0 && (lv[w.id] || 0) > 0).map((w) => ({ w, g: lv[w.id] - 1, ammo: 0, heat: 0, jam: 0 }));
   run.wp = list.length ? { list: list.slice(0, 1), sel: 0, cool: 0, hold: 0, aiT: 1.5 } : null;
 }
-function wpnRefill(run) { if (run.wp) for (const s of run.wp.list) s.ammo = s.w.ammo[s.g]; }
+function wpnRefill(run) { if (run.wp) for (const s of run.wp.list) { s.ammo = s.w.ammo[s.g]; s.heat = 0; s.jam = 0; } }
+// rounds a second at about 200 px/s on the road; a drift charges twice as fast, standing still not at all
+const WPN_FILL = { sp: 3.2, ra: 1 / 15, in: 1 / 10 };
+function wpnCharge(run, dt) {
+  const wp = run.wp; if (!wp || run.state !== 'run' || run.pitT > 0) return;
+  const c = run.car, k = Math.min(1.5, c.speed / 200) * (c.slip > 20 && c.speed > 60 ? 2 : 1) * (c.air ? 0 : 1);
+  for (const s of wp.list) {
+    s.ammo = Math.min(s.w.ammo[s.g], s.ammo + WPN_FILL[s.w.id] * (1 + 0.15 * s.g) * k * dt);
+    if (s.heat > 0 && G.time - (s.shotT || 0) > 0.35) s.heat = Math.max(0, s.heat - dt * 0.6);   // cools once the trigger is off
+    if (s.jam > 0) s.jam -= dt;
+  }
+}
+// aim help: the nearest car in a cone ahead within range, led by its speed; the shot turns towards it by at
+// most the cone's half angle
+const AIM = { sp: { cone: 0.42, range: 430, v: 780 }, ra: { cone: 0.32, range: 520, v: 440 } };
+function wpnTarget(run, id) {
+  const A = AIM[id]; if (!A) return null;
+  const c = run.car, ca = Math.cos(c.a), sa = Math.sin(c.a);
+  let best = null, bd = 1e9;
+  const look = (x, y, vx, vy, ref) => {
+    const dx = x - c.x, dy = y - c.y, along = dx * ca + dy * sa; if (along < 15 || along > A.range) return;
+    const ang = Math.abs(Math.atan2(-dx * sa + dy * ca, along)); if (ang > A.cone) return;
+    const d = along + ang * 200; if (d < bd) { bd = d; best = { x, y, vx, vy, ref }; }
+  };
+  for (const r of wpnRuns()) if (r !== run && r.state !== 'done') look(r.car.x, r.car.y, r.car.vx, r.car.vy, r);
+  if (G.net) for (const o of NET.cars) if (!o.local && o.s && !o.left && o.slot !== wpnSlotOf(run)) look(o.x, o.y, o.s.vx || 0, o.s.vy || 0, o);
+  return best;
+}
+function wpnAimDir(run, id, from) {
+  const c = run.car, t = wpnTarget(run, id); let a = c.a;
+  if (t) {
+    const v = AIM[id].v, d = Math.hypot(t.x - from.x, t.y - from.y), tt = d / v;
+    const want = Math.atan2(t.y + (t.vy - c.vy * 0.6) * tt - from.y, t.x + (t.vx - c.vx * 0.6) * tt - from.x);
+    a = c.a + clamp(angDiff(want, c.a), -AIM[id].cone, AIM[id].cone);
+  }
+  run.wp.lock = t ? t.ref : null;
+  return a;
+}
 function wpnModeOn(opts) {
   const s = (typeof Save !== 'undefined' && Save.d && Save.d.set) || {};
   if (opts.net) return !!opts.net.weapons;
@@ -5463,14 +5503,17 @@ function wpnRuns() {
 function wpnSlotOf(run) { return run.netSlot != null ? run.netSlot : NET.slot; }
 function wpnFire(run) {
   const wp = run.wp, s = wp && wp.list[wp.sel];
-  if (!s || s.ammo <= 0 || wp.cool > 0 || run.state !== 'run' || run.pitT > 0) return false;
-  const c = run.car, ca = Math.cos(c.a), sa = Math.sin(c.a), id = s.w.id;
+  if (!s || s.ammo < 1 || wp.cool > 0 || s.jam > 0 || run.state !== 'run' || run.pitT > 0) return false;
+  const c = run.car, id = s.w.id, aim = id === 'in' ? c.a : wpnAimDir(run, id, { x: c.x + Math.cos(c.a) * 18, y: c.y + Math.sin(c.a) * 18 });
+  const ca = Math.cos(aim), sa = Math.sin(aim);
   let e;
   const es = [];
   if (id === 'sp') {
     const v = 780, n = s.w.barrels[s.g];
     for (let b = 0; b < n; b++) { const off = (b - (n - 1) / 2) * 5, j = (Math.random() - 0.5) * 40; es.push({ k: 'sp', g: s.g, x: c.x + ca * 18 - sa * off, y: c.y + sa * 18 + ca * off, vx: c.vx + ca * v - sa * j, vy: c.vy + sa * v + ca * j }); }
     wp.cool = 1 / s.w.rate[s.g];
+    s.heat += 1 / (s.w.rate[s.g] * 2.6); s.shotT = G.time;   // about 2.6 s of holding the trigger
+    if (s.heat >= 1) { s.jam = 1.4; s.heat = 0.55; if (hasUI && (run === G.run || run === G.run2)) UI.toast('Sputter overheated'); }
   } else if (id === 'ra') {
     const v = 440, n = s.w.tubes[s.g];
     for (let b = 0; b < n; b++) { const off = n > 1 ? (b ? 5 : -5) : 0; es.push({ k: 'ra', g: s.g, x: c.x + ca * 20 - sa * off, y: c.y + sa * 20 + ca * off, vx: c.vx * 0.6 + ca * v - sa * off * 4, vy: c.vy * 0.6 + sa * v + ca * off * 4 }); }
@@ -5535,12 +5578,14 @@ function wpnStep(dt) {
   for (const run of runs) {
     const wp = run.wp; if (!wp) continue;
     if (wp.cool > 0) wp.cool -= dt;
+    wpnCharge(run, dt);
+    if (run === G.run && !(wp.lockT > 0)) { wp.lockT = 0.1; wpnAimDir(run, wp.list[0].w.id === 'in' ? 'sp' : wp.list[0].w.id, run.car); } else if (wp.lockT > 0) wp.lockT -= dt;
     if (run.netSlot != null || (G.ai && G.ai.cars.some((c) => c.run === run))) wpnAi(run, field, dt);
     if (run.pitT > 0) {
       if (!run._wref) {
         wpnRefill(run); run._wref = true;
         const rep = wpnRepair(run); run.pitT += rep;
-        if ((run === G.run || run === G.run2) && hasUI) UI.toast(rep > 0.05 ? 'Repairs +' + rep.toFixed(1) + ' s · ammo refilled' : 'Ammo refilled');
+        if ((run === G.run || run === G.run2) && hasUI) UI.toast(rep > 0.05 ? 'Repairs +' + rep.toFixed(1) + ' s · ammo full' : 'Ammo full');
       }
     } else run._wref = false;
   }
@@ -5602,7 +5647,7 @@ function wpnStep(dt) {
 // computer drivers: stream ions at a car just ahead, a shell when it is close and lined up, a mite when someone is on their tail
 function wpnAi(run, field, dt) {
   const wp = run.wp; if (!wp || run.state !== 'run' || run.pitT > 0) return;
-  if (wp.hold > 0) { wp.hold -= dt; const s = wp.list[wp.sel]; if (s && s.w.id === 'sp') wpnFire(run); return; }
+  if (wp.hold > 0) { wp.hold -= dt; const s = wp.list[wp.sel]; if (s && s.w.id === 'sp' && s.heat < 0.75) wpnFire(run); return; }
   if ((wp.aiT -= dt) > 0) return;
   wp.aiT = 0.25 + Math.random() * 0.35;
   const c = run.car, ca = Math.cos(c.a), sa = Math.sin(c.a);
@@ -5610,20 +5655,24 @@ function wpnAi(run, field, dt) {
   for (const o of field) {
     if (o === run || !o.car || o.state === 'done') continue;
     const dx = o.car.x - c.x, dy = o.car.y - c.y, along = dx * ca + dy * sa, side = -dx * sa + dy * ca;
-    if (along > 20 && along < 320 && Math.abs(side) < 10 + along * 0.1) ad = Math.min(ad, along);
+    if (along > 20 && along < 360 && Math.abs(Math.atan2(side, along)) < 0.4) ad = Math.min(ad, along);
     if (along < -10 && along > -170 && Math.abs(side) < 16) bd = Math.min(bd, -along);
   }
-  const pick = (id) => { const s0 = wp.list[0]; return s0.w.id === id && s0.ammo > 0; };   // the one it carries
-  if (ad < 230 && Math.random() < 0.3 && pick('ra')) { wpnFire(run); return; }
-  if (ad < 320 && Math.random() < 0.6 && pick('sp')) { wp.hold = 0.35 + Math.random() * 0.4; return; }
+  const pick = (id) => { const s0 = wp.list[0]; return s0.w.id === id && s0.ammo >= 1; };  // the one it carries
+  if (ad > 50 && ad < 260 && Math.random() < 0.3 && pick('ra')) { wpnFire(run); return; }
+  if (ad > 30 && ad < 360 && Math.random() < 0.5 && pick('sp')) { wp.hold = 0.3 + Math.random() * 0.35; return; }
   if (bd < 170 && Math.random() < 0.35 && pick('in')) wpnFire(run);
 }
-function wpnLabel(s) { return s.w.name + ' ' + GRADE[s.g] + ' · ' + s.ammo; }
+function wpnLabel(s) { return s.w.name + ' ' + GRADE[s.g] + ' · ' + Math.floor(s.ammo); }
 // the picture: shots and mites as glowing particles, the HUD box
 function wpnFrame(dt) {
   for (const s of G.shots) {
     if (s.k === 'sp') { spawnP(0, s.x, s.y, 4, 0, 0, 0, 0.05, 2.4, 0, '#bff4ff'); spawnP(0, s.x - s.vx * 0.012, s.y - s.vy * 0.012, 4, 0, 0, 0, 0.08, 1.6, 0, '#5fd0ff'); }
     else { spawnP(0, s.x, s.y, 5, 0, 0, 0, 0.05, 5, 0, '#ffe2a0'); spawnP(0, s.x, s.y, 5, -s.vx * 0.05 + (Math.random() - 0.5) * 20, -s.vy * 0.05 + (Math.random() - 0.5) * 20, 10, 0.35, 3, 6, '#9a8c7c'); }
+  }
+  for (const run of wpnRuns()) {
+    const s0 = run.wp && run.wp.list[0];
+    if (s0 && s0.w.id === 'sp' && (s0.heat > 0.6 || s0.jam > 0) && Math.random() < 0.5) { const c = run.car; spawnP(0, c.x + Math.cos(c.a) * 6, c.y + Math.sin(c.a) * 6, 14, 0, 0, 12, 0.3, 2, 3, s0.jam > 0 ? '#ff3b3b' : '#ff9a3c'); }
   }
   for (const run of wpnRuns()) {
     if (run.hp == null || run.hp >= 60 || run.state === 'done' || Math.random() > (run.hp <= 0 ? 0.9 : run.hp < 30 ? 0.6 : 0.3)) continue;
@@ -5649,7 +5698,11 @@ function wpnFrame(dt) {
     const bar = '<div class="hull"><em style="width:' + hp + '%;background:' + col + '"></em></div><span>Hull ' + hp + (hp <= 0 ? ' · wrecked, pit to repair' : hp < 30 ? ' · pit to repair' : '') + '</span>';
     if (!wp) return '<div class="w"><div>' + bar + '</div></div>';
     const s = wp.list[wp.sel];
-    return '<div class="w"><img src="' + partIcon(s.w.id, s.g + 1) + '" alt=""><div><b>' + s.w.name + ' ' + GRADE[s.g] + '</b><span>' + (s.ammo > 0 ? s.ammo + ' left' : 'Empty · refill at a pit stop') + '</span>' + bar + '</div><i>' + keys + '</i></div>';
+    const n = Math.floor(s.ammo), part = Math.round((s.ammo - n) * 100), full = n >= s.w.ammo[s.g];
+    const chg = '<div class="hull chg"><em style="width:' + (full ? 100 : part) + '%"></em></div>';
+    const heat = s.w.id === 'sp' ? '<div class="hull heat"><em style="width:' + Math.round((s.jam > 0 ? 1 : s.heat) * 100) + '%;background:' + (s.jam > 0 ? '#ff3b3b' : s.heat > 0.7 ? '#ff7a2a' : '#ffd34d') + '"></em></div>' : '';
+    const what = s.jam > 0 ? 'Overheated' : n > 0 ? n + (full ? ' · full' : ' · charging') : 'Charging · drive, drift';
+    return '<div class="w"><img src="' + partIcon(s.w.id, s.g + 1) + '" alt=""><div><b>' + s.w.name + ' ' + GRADE[s.g] + (run.wp.lock ? ' · <u>locked</u>' : '') + '</b><span>' + what + '</span>' + chg + heat + bar + '</div><i>' + keys + '</i></div>';
   };
   const html = G.run2 ? one(G.run, 'F') + one(G.run2, "'") : one(G.run, 'F fire');
   if (e._h !== html) { e._h = html; e.innerHTML = html; }
@@ -6060,6 +6113,7 @@ function netTags() {
     if (o.local) continue;                   // the host's AI cars have their tags from aiHud
     if (!o.tag) { o.tag = document.createElement('div'); o.tag.className = 'ntag'; o.tag.textContent = o.user; box.appendChild(o.tag); }
     hullTag(o.tag, G.wpn && o.s ? o.s.hp : null);
+    const lk = !!(G.run.wp && G.run.wp.lock === o); if (o.tag._lk !== lk) { o.tag._lk = lk; o.tag.classList.toggle('lock', lk); }
     const x = (scrX(o.x, o.y) - 1) * f, y = (scrY(o.x, o.y) - o.z - 26 - 1) * f;
     const on = x > -60 && y > -30 && x < V.W * f + 60 && y < V.H * f;
     o.tag.style.display = on ? '' : 'none';
@@ -6165,6 +6219,7 @@ function aiHud() {
   if (box) for (const c of A.cars) {
     if (!c.tag) { c.tag = document.createElement('div'); c.tag.className = 'ntag'; c.tag.textContent = c.name; box.appendChild(c.tag); }
     hullTag(c.tag, c.run.hp);
+    const lk = G.run.wp && G.run.wp.lock === c.run; if (c.tag._lk !== lk) { c.tag._lk = lk; c.tag.classList.toggle('lock', lk); }
     const q = c.run.car, x = (scrX(q.x, q.y) - 1) * f, y = (scrY(q.x, q.y) - q.z - 27) * f, on = x > -60 && y > -30 && x < V.W * f + 60 && y < V.H * f;
     c.tag.style.display = on ? '' : 'none';
     if (on) c.tag.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px) translate(-50%,-100%)';
