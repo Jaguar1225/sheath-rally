@@ -41,6 +41,13 @@ button:focus-visible,.swatch:focus-visible{outline:3px solid var(--sun);outline-
 .step .blk em{font-style:normal;font-size:28px;color:rgba(13,15,21,.75)}
 .step.first .blk{height:150px;background:#e8b923}.step.second .blk{height:105px;background:#b9c3cf}.step.third .blk{height:72px;background:#c0814a}
 .step.empty{visibility:hidden}
+.uslot{display:flex;flex-direction:column;gap:5px;margin-top:6px}.ush{font-size:9px;color:var(--sun);margin:4px 0 0}
+.pico{width:40px;height:40px;image-rendering:pixelated;border-radius:6px;background:#141820;box-shadow:inset 0 0 0 2px #2a2f3a;flex:none}
+.pico.t1{box-shadow:inset 0 0 0 2px #c0814a}.pico.t2{box-shadow:inset 0 0 0 2px #c9d2dc}.pico.t3{box-shadow:inset 0 0 0 2px #ffd34d,0 0 10px rgba(255,211,77,.35)}
+.up.fitted{background:rgba(255,211,77,.07);border-radius:8px}.up .btn.sm.on{background:var(--sun);color:#111}
+#h-wpn{left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 14px);display:flex;gap:10px;padding:0}
+#h-wpn .w{display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(13,15,21,.72);border-radius:10px;color:var(--paper)}
+#h-wpn img{width:30px;height:30px;image-rendering:pixelated}#h-wpn b{display:block;font-size:13px}#h-wpn span{display:block;font-size:11px;color:var(--mute)}#h-wpn i{font-style:normal;font-size:10px;color:var(--mute);margin-left:6px}
 .ups{margin-top:12px;display:flex;flex-direction:column;gap:6px}.ups .uph{font-size:10px;color:var(--mute);margin:0 0 2px}
 .up{display:flex;align-items:center;gap:10px}.up>div{flex:1;min-width:0}.up b{display:block;font-size:14px}.up span{display:block;font-size:11px;color:var(--mute)}
 .up .pips{display:flex;gap:3px}.up .pips em{width:10px;height:10px;border-radius:2px;background:rgba(255,255,255,.14)}.up .pips em.on{background:var(--sun)}
@@ -285,6 +292,7 @@ input[type=range]{width:150px;accent-color:var(--hot);height:32px}
     <div id="h-duel"><div class="dp" id="dp0"></div><div class="dp" id="dp1"></div></div>
     <div id="h-gauge" class="hbox"><div class="pix gl"><span>Boost</span><span>X</span></div><div class="gbar"><i id="h-gfill"></i></div><div class="gslots"><b id="h-b0"></b><b id="h-b1"></b></div></div>
     <div id="h-wx" class="hbox" hidden></div>
+    <div id="h-wpn" class="hbox" hidden></div>
     <button id="h-tyre" class="hbox" aria-label="Change tyre choice"><span class="tc" id="h-tc">M</span><span class="tw"><span class="pix">Tyres · Q</span><span id="h-tw">100%</span><span class="pix" id="h-tn">Next M</span></span></button>
     <div id="touch" hidden>
       <button class="tb" id="t-left" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M15 4 6 12l9 8z" fill="currentColor"/></svg></button>
@@ -554,8 +562,9 @@ function buildCarVox(sp, pt, o) {
   o = o || {};
   const TY = 0x16161b, RIM = 0x9a9aa6, DK = 0x25252d, GL = 0x27364f, GLF = 0x3b5578, HEAD = 0xfff2b0, TAIL = 0xe0262c;
   const B = pt.body, L = sp.L, W = sp.W;
-  if (sp.buggy) return buildBuggyVox(sp, pt);
-  const lift = sp.lift || 0, z0 = 1 + lift, hood = sp.hood + lift, roof = sp.roof + lift;
+  if (sp.buggy) return buildBuggyVox(sp, pt, o.vis);
+  const lift = sp.lift || 0, z0 = 1 + lift, hood = sp.hood + lift, roof = sp.roof + lift, PV = o.vis || {};
+  const RIMC = PV.tyres != null ? PV.tyres : RIM;
   const v = new Vox(L, W, roof + 4);
   v.box(0, 0, z0, L, W, hood + 1, B);
   for (let z = 0; z <= hood; z++) { v.del(0, 0, z); v.del(0, W - 1, z); v.del(L - 1, 0, z); v.del(L - 1, W - 1, z); }
@@ -585,12 +594,15 @@ function buildCarVox(sp, pt, o) {
     v.box(wx + 1, y, 0, wx + 4, y + 1, 1, TY);
     v.box(wx, y, 1, wx + 5, y + 1, h, TY);
     v.box(wx + 1, y, h, wx + 4, y + 1, h + 1, TY);
-    v.set(wx + 2, y, 1 + (lift ? 1 : 0), RIM);
+    v.set(wx + 2, y, 1 + (lift ? 1 : 0), RIMC);
+    if (PV.brakes != null) v.set(wx + 3, y, 1 + (lift ? 1 : 0), PV.brakes, 2);      // the caliper through the spokes
     const yi = y === 0 ? 1 : W - 2;
     v.box(wx + 1, yi, 0, wx + 4, yi + 1, 1, TY);
     // mud flap
-    v.set(wx - 1, y, 0, 0xc23a30); v.set(wx - 1, y, 1, 0xc23a30);
-    if (sp.wide) { v.box(wx - 1, y, h + 1, wx + 6, y + 1, h + 2, shadeCol(B, 0.82)); }
+    const flap = PV.susp === 'flaps' ? 0xffd34d : 0xc23a30;
+    v.set(wx - 1, y, 0, flap); v.set(wx - 1, y, 1, flap); if (PV.susp === 'flaps') v.set(wx - 1, y, 2, flap);
+    if (sp.wide || PV.tread >= 2) { v.box(wx - 1, y, h + 1, wx + 6, y + 1, h + 2, PV.tread >= 2 && !sp.wide ? 0x2c2c33 : shadeCol(B, 0.82)); }
+    if (PV.tread >= 3) v.box(wx, y, h + 2, wx + 5, y + 1, h + 3, 0x2c2c33);
   }
   // livery
   const cy = (W - 1) / 2;
@@ -639,10 +651,45 @@ function buildCarVox(sp, pt, o) {
     v.box(L - 1, 2, z0, L, W - 2, hood, 0x2c2c33);
   }
   if (sp.scoop) v.box(sp.cab1 - 6, Math.floor(cy), rz + 1, sp.cab1 - 4, Math.ceil(cy) + 1, rz + 2, DK);
+  partsVox(v, sp, pt, PV, { z0, hood, roof, cy, B, DK });
   return v;
 }
+// fitted parts on the body: what is under the bonnet shows through it, the turbo breathes on the flanks
+function partsVox(v, sp, pt, PV, k) {
+  // seen from above, so the parts stand on top: the bonnet, the roof, the tyres' shoulders
+  const L = sp.L, W = sp.W, { z0, hood, roof, cy, B, DK } = k, CHROME = 0xe6ebf2, c0 = Math.floor(cy), c1 = Math.ceil(cy) + 1, ACC = pt.acc;
+  const hx = L - (sp.nose > 2 ? 4 : 3);                 // a little back from the nose
+  switch (PV.engine) {
+    case 'bulge': v.box(hx - 7, c0 - 2, hood + 1, hx - 1, c1 + 2, hood + 2, shadeCol(B, 0.8)); v.box(hx - 6, c0, hood + 2, hx - 2, c1, hood + 3, shadeCol(B, 0.8)); break;
+    case 'scoop': v.box(hx - 8, c0 - 2, hood + 1, hx - 2, c1 + 2, hood + 2, 0x15151a); v.box(hx - 8, c0 - 1, hood + 2, hx - 4, c1 + 1, hood + 3, 0x15151a); v.box(hx - 4, c0 - 1, hood + 2, hx - 3, c1 + 1, hood + 3, 0x000000); break;
+    case 'blower':
+      v.box(hx - 7, c0 - 2, hood + 1, hx - 1, c1 + 2, hood + 3, 0x3a3f48);
+      v.box(hx - 7, c0 - 2, hood + 3, hx - 1, c1 + 2, hood + 4, CHROME);
+      v.box(hx - 3, c0 - 1, hood + 4, hx - 1, c1 + 1, hood + 5, 0xff9a3c, 2);
+      for (let x = hx - 7; x < hx - 1; x += 2) v.set(x, c0 - 3, hood + 2, CHROME);
+      break;
+    case 'pipes':
+      for (const y of [1, 2, W - 3, W - 2]) { v.set(0, y, z0, CHROME); v.set(0, y, z0 + 1, CHROME); }
+      v.box(0, 2, hood, 3, W - 2, hood + 1, 0x15151a);                       // a diffuser over them
+      v.set(0, 2, z0 + 1, 0xff6a2a, 2); v.set(0, W - 3, z0 + 1, 0xff6a2a, 2);
+      v.box(hx - 6, c0 - 1, hood + 1, hx - 1, c1 + 1, hood + 2, 0xff6a2a);  // the rotor's red cover through the bonnet
+      break;
+  }
+  const rz = roof + 1, rx0 = sp.cab0 + 2, rx1 = Math.min(sp.cab1 - 1, rx0 + 5);
+  if (PV.turbo === 'intake') v.box(rx0 + 1, c0, rz, rx1, c1, rz + 1, 0x15151a);
+  if (PV.turbo === 'twin') for (const y of [c0 - 2, c1 + 1]) { v.box(rx0, y - 1, rz, rx1, y + 1, rz + 1, 0x15151a); v.set(rx1, y - 1, rz, CHROME); v.set(rx1, y, rz, CHROME); }
+  if (PV.turbo === 'ion') { v.box(rx0, c0 - 1, rz, rx1, c1 + 1, rz + 1, 0x1b3a52); v.box(rx0 + 1, c0, rz, rx1 - 1, c1, rz + 1, 0x6ad0ff, 2); v.box(0, c0, hood - 2, 1, c1, hood, 0x6ad0ff, 2); }
+  // suspension: gravel gets a roof light bar and yellow flaps, tarmac a rear wing, the active ride a glowing wing and sills
+  const wingAt = (col, fl) => { v.box(0, 0, roof, 3, W, roof + 1, col, fl); for (const y of [2, W - 3]) for (let z = hood + 1; z < roof; z++) v.set(1, y, z, DK); };
+  if (PV.susp === 'flaps') { v.box(sp.cab1 - 2, 2, rz, sp.cab1 - 1, W - 2, rz + 1, 0x2c2c33); for (let y = 3; y < W - 3; y += 2) v.set(sp.cab1 - 2, y, rz, 0xfff6c0, 2); }
+  if (PV.susp === 'skirts') { wingAt(ACC); for (const y of [0, W - 1]) v.box(sp.wr + 5, y, z0, sp.wf, y + 1, z0 + 1, DK); }
+  if (PV.susp === 'glow') { wingAt(0x5fe0ff, 2); for (const y of [0, W - 1]) v.box(sp.wr + 5, y, z0, sp.wf, y + 1, z0 + 1, 0x5fe0ff, 2); }
+  // tyres: the compound's colour round the shoulder, seen from above
+  if (PV.tyres != null) for (const wx of [sp.wr, sp.wf]) for (const y of [0, W - 1]) v.box(wx + 1, y, 2 + (sp.lift || 0), wx + 4, y + 1, 3 + (sp.lift || 0), PV.tyres);
+}
 
-function buildBuggyVox(sp, pt) {
+function buildBuggyVox(sp, pt, PV) {
+  PV = PV || {};
   const TY = 0x16161b, RIM = 0xb0b0ba, DK = 0x25252d, FR = 0x33333c, B = pt.body, L = sp.L, W = sp.W;
   const v = new Vox(L, W, 13);
   const cy = (W - 1) / 2;
@@ -655,7 +702,9 @@ function buildBuggyVox(sp, pt) {
   v.box(11, 5, 5, 13, 7, 8, 0x3b5578); v.set(12, 6, 8, 0xf0ede4); v.set(12, 5, 8, 0xf0ede4);
   // engine at the back
   v.box(1, 4, 2, 6, W - 4, 6, 0x55555f);
-  v.box(2, 5, 6, 5, W - 5, 7, 0x8a8a96);
+  v.box(2, 5, 6, 5, W - 5, 7, PV.engine === 'blower' ? 0xd8dde6 : 0x8a8a96);
+  if (PV.engine === 'blower') v.box(2, 5, 7, 5, W - 5, 8, 0x55555f);
+  if (PV.turbo === 'ion') { v.set(0, 6, 4, 0x6ad0ff, 2); v.set(0, W - 7, 4, 0x6ad0ff, 2); }
   v.set(0, 5, 4, 0x8a8a96); v.set(0, W - 6, 4, 0x8a8a96);
   // roll cage
   for (const y of [3, W - 4]) {
@@ -671,7 +720,8 @@ function buildBuggyVox(sp, pt) {
     v.box(wx, y, 1, wx + 6, y + 2, 4, TY);
     v.box(wx + 1, y, 4, wx + 5, y + 2, 5, TY);
     const yo = y === 0 ? 0 : W - 1;
-    v.set(wx + 2, yo, 2, RIM); v.set(wx + 3, yo, 2, RIM);
+    v.set(wx + 2, yo, 2, PV.tyres != null ? PV.tyres : RIM); v.set(wx + 3, yo, 2, PV.tyres != null ? PV.tyres : RIM);
+    if (PV.brakes != null) v.set(wx + 3, yo, 3, PV.brakes, 2);
     // suspension arms
     v.box(wx + 2, y === 0 ? 2 : W - 3, 2, wx + 4, y === 0 ? 3 : W - 2, 3, FR);
   }
@@ -683,11 +733,11 @@ function buildBuggyVox(sp, pt) {
 }
 
 const _carModelCache = {};
-function carModel(id, paintIdx) {
-  const key = id + ':' + paintIdx;
+function carModel(id, paintIdx, vis) {
+  const key = id + ':' + paintIdx + (vis ? ':' + JSON.stringify(vis) : '');
   if (!_carModelCache[key]) {
     const sp = CAR_BY_ID[id];
-    const m = buildCarVox(sp, sp.paints[paintIdx % sp.paints.length]).toModel({ noGround: true });
+    const m = buildCarVox(sp, sp.paints[paintIdx % sp.paints.length], vis ? { vis } : null).toModel({ noGround: true });
     m.name = key;
     _carModelCache[key] = m;
   }
@@ -3071,6 +3121,7 @@ function dustCol(world, surf) {
 }
 function carEffects(G, dt) {
   const run = G.run, car = run.car, world = G.W;
+  upFx(run);
   if (car.boostT > 0 && car.sink <= 0) { const ca0 = Math.cos(car.a), sa0 = Math.sin(car.a); for (let k = 0; k < 2; k++) spawnP(0, car.x - ca0 * 15 + (Math.random() - 0.5) * 4, car.y - sa0 * 15 + (Math.random() - 0.5) * 4, 3 + car.z, -ca0 * 60 + car.vx * 0.5, -sa0 * 60 + car.vy * 0.5, 4, 0.25 + Math.random() * 0.15, 2, 4, Math.random() < 0.5 ? '#8fdcff' : '#c9a6ff'); }
   if (car.air || car.sink > 0) return;
   const ca = Math.cos(car.a), sa = Math.sin(car.a);
@@ -3323,7 +3374,7 @@ const UNLOCK_POS = 5;
 function defaultSave() {
   return {
     v: 1, credits: 0, owned: { pikku: 1 }, car: 'pikku', paint: {}, best: {}, paidMedal: {}, paidRally: {}, seen: {}, scoreV: 3, open: 0,
-    set: { vol: 0.8, music: 1, voice: 1, notes: 1, cam: 'fixed', camV: 2, auto: null, vib: 1, gfx: 1, mph: 0, ghost: 1, steer: 'buttons', assist: 1 },
+    set: { vol: 0.8, music: 1, voice: 1, notes: 1, cam: 'fixed', camV: 2, auto: null, vib: 1, gfx: 1, mph: 0, ghost: 1, steer: 'buttons', assist: 1, wpnAi: 1, wpnDuel: 1 },
     stats: { runs: 0, dist: 0, air: 0, hits: 0, time: 0 }, stamp: 0,
   };
 }
@@ -3477,7 +3528,8 @@ function joinSaves(a, b, credits) {
   const [n, o] = (a.stamp || 0) >= (b.stamp || 0) ? [a, b] : [b, a], d = JSON.parse(JSON.stringify(n));
   const each = (k, f) => { const x = o[k] || {}, y = d[k] = d[k] || {}; for (const i in x) y[i] = i in y ? f(y[i], x[i]) : JSON.parse(JSON.stringify(x[i])); };
   each('owned', (y) => y); each('paint', (y) => y); each('seen', (y) => y); each('aiSeries', (y) => y);
-  each('up', Math.max);
+  each('up', Math.max); each('wpn', Math.max);
+  { const po = (o.parts && o.parts.own) || {}; d.parts = d.parts || { own: {}, eq: {} }; d.parts.own = Object.assign({}, po, d.parts.own || {}); if (!d.parts.eq) d.parts.eq = (o.parts && o.parts.eq) || {}; }
   each('best', (y, x) => { const w = !!y.est !== !!x.est ? (y.est ? x : y) : (x.t < y.t ? x : y); return Object.assign({}, w, { medal: Math.max(y.medal || 0, x.medal || 0) }); });
   each('paidMedal', Math.max); each('paidRally', Math.min); each('stats', Math.max);
   d.open = Math.max(d.open || 0, o.open || 0);
@@ -3611,9 +3663,9 @@ const UI = (() => {
     dot(0, '#46d98a'); dot(m.pts.length - 2, '#ff5a5a');
     return { sc, ox, oy, m };
   }
-  function drawCar(cv, id, paint, a) {
+  function drawCar(cv, id, paint, a, vis) {
     const c = cv.getContext('2d'); c.imageSmoothingEnabled = false; c.clearRect(0, 0, cv.width, cv.height);
-    const m = carModel(id, paint), x = cv.width / 2, y = cv.height * 0.66;
+    const m = carModel(id, paint, vis), x = cv.width / 2, y = cv.height * 0.66;
     c.globalAlpha = 0.3; drawStackShadowLive(c, m, x, y, a, 0); c.globalAlpha = 1;
     drawStackLive(c, m, x, y, a);
   }
@@ -3632,12 +3684,27 @@ const UI = (() => {
     if (first && !touchMode) first.focus({ preventScroll: true });
     Audio2.music(name !== 'pause');
   }
+  const ICON_OF = { engine: 'engine', brakes: 'brakes', susp: 'susp', turbo: 'turbo', tyres: 'tgrip', tread: 'twet', crew: 'crew' };
   const upPanel = () => {
-    const L = upLevels();
-    return '<div class="ups"><div class="pix uph">Upgrades · every car you own</div>' + UPGRADES.map((u) => {
-      const lv = L[u.id] || 0, price = u.price[lv], can = lv < UP_MAX && Save.d.credits >= price;
-      return '<div class="up"><div><b>' + u.name + '</b><span>' + u.what + '</span></div><i class="pips">' + [0, 1, 2].map((k) => '<em class="' + (k < lv ? 'on' : '') + '"></em>').join('') + '</i>' +
-        (lv >= UP_MAX ? '<span class="max">Max</span>' : '<button class="btn sm" data-a="upbuy" data-v="' + u.id + '"' + (can ? '' : ' disabled') + '>' + fmtCr(price) + '</button>') + '</div>';
+    const P = partsSave(), cr = Save.d.credits;
+    const row = (p) => {
+      const own = !!P.own[p.id], on = P.eq[p.slot] === p.id;
+      const btn = on ? '<button class="btn sm on" data-a="pequip" data-v="' + p.id + '">Fitted</button>' : own ? '<button class="btn sm" data-a="pequip" data-v="' + p.id + '">Fit</button>' : '<button class="btn sm" data-a="pbuy" data-v="' + p.id + '"' + (cr >= p.price ? '' : ' disabled') + '>' + fmtCr(p.price) + '</button>';
+      return '<div class="up' + (on ? ' fitted' : '') + '"><img class="pico t' + p.tier + '" src="' + partIcon(ICON_OF[p.slot], p.tier, p.vis) + '" alt=""><div><b>' + p.name + '</b><span>' + p.what + '</span></div>' + btn + '</div>';
+    };
+    return '<div class="ups"><div class="pix uph">Parts · fitted on every car you own</div>' + PART_SLOTS.map((sl) => {
+      const fit = P.eq[sl.id] && P.own[P.eq[sl.id]] ? PART_BY[P.eq[sl.id]].name : 'Stock';
+      return '<div class="uslot"><div class="pix ush">' + sl.name + ' · ' + fit + '</div>' + PARTS.filter((p) => p.slot === sl.id).map(row).join('') + '</div>';
+    }).join('') + wpnPanel() + '</div>';
+  };
+  const wpnPanel = () => {
+    const own = wpnOwned(), eq = Save.d.weq, cr = Save.d.credits;
+    return '<div class="uslot"><div class="pix ush">Weapons · ammo refills at a pit stop</div>' + WEAPONS.map((w) => {
+      const lv = own[w.id] || 0, on = eq.indexOf(w.id) >= 0, next = w.price[lv];
+      const buy = lv >= 3 ? '' : '<button class="btn sm" data-a="wbuy" data-v="' + w.id + '"' + (cr >= next ? '' : ' disabled') + '>' + (lv ? GRADE[lv] + ' · ' : '') + fmtCr(next) + '</button>';
+      const fit = lv ? '<button class="btn sm' + (on ? ' on' : '') + '" data-a="wequip" data-v="' + w.id + '">' + (on ? 'Carried' : 'Carry') + '</button>' : '';
+      const stat = w.id === 'sp' ? w.ammo[Math.max(0, lv - 1)] + ' ions' : w.id === 'ra' ? w.ammo[Math.max(0, lv - 1)] + ' shells' : w.ammo[Math.max(0, lv - 1)] + ' mites';
+      return '<div class="up' + (on ? ' fitted' : '') + '"><img class="pico t' + lv + '" src="' + partIcon(w.id, Math.max(1, lv)) + '" alt=""><div><b>' + w.name + (lv ? ' ' + GRADE[lv - 1] : '') + '</b><span>' + w.what + (lv ? ' · ' + stat : ' · not owned') + '</span></div>' + fit + buy + '</div>';
     }).join('') + '</div>';
   };
   const bar = (title, back, extra) => '<div class="bar"><button class="back" data-a="' + back + '" aria-label="Back">' + ICON_BACK + '</button><h2>' + title + '</h2>' + (extra || '<div class="credits num">' + fmtCr(Save.d.credits) + '<small>CR</small></div>') + '</div>';
@@ -3708,6 +3775,8 @@ const UI = (() => {
         '<div class="panel opt"><div><b>Camera</b><span>Fixed keeps north up and leans a little with the car. Steady follows the road. Tight stays locked behind the car</span></div>' + seg('cam', [['fixed', 'Fixed'], ['chase', 'Steady'], ['tight', 'Tight']]) + '</div>' +
         '<div class="panel opt"><div><b>Auto accelerate</b><span>The car drives itself forward. You steer and brake</span></div><div class="seg">' + [[1, 'On'], [0, 'Off']].map(o => '<button data-a="set" data-k="auto" data-v="' + o[0] + '" class="' + (auto === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div></div>' +
         '<div class="panel opt"><div><b>Ghost car</b><span>Race your own best run</span></div>' + seg('ghost', [[1, 'On'], [0, 'Off']]) + '</div>' +
+        '<div class="panel opt"><div><b>Weapons vs AI</b><span>Shots for the cars behind. F fires, V switches</span></div>' + seg('wpnAi', [[1, 'On'], [0, 'Off']]) + '</div>' +
+        '<div class="panel opt"><div><b>Weapons in duels</b><span>Player one F and G, player two \' and ;</span></div>' + seg('wpnDuel', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Speed in</b></div>' + seg('mph', [[0, 'km/h'], [1, 'mph']]) + '</div>' +
         '<div class="panel opt"><div><b>Vibration</b><span>On phones that support it</span></div>' + seg('vib', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Shadows</b><span>Turn off if the game runs slowly</span></div>' + seg('gfx', [[1, 'On'], [0, 'Off']]) + '</div>' +
@@ -3763,13 +3832,13 @@ const UI = (() => {
       const allReady = v.players.every(p => p.ready);
       const ctl = v.is_host
         ? '<div class="row"><button class="btn sm" data-a="nstage" data-v="-1">Prev stage</button><button class="btn sm" data-a="nstage" data-v="1">Next stage</button></div>' +
-          '<div class="row"><button class="btn sm" data-a="nups">' + (v.upgrades ? 'Upgrades: allowed' : 'Upgrades: stock cars') + '</button></div>' +
+          '<div class="row"><button class="btn sm" data-a="nups">' + (v.upgrades ? 'Upgrades: allowed' : 'Upgrades: stock cars') + '</button><button class="btn sm" data-a="nwpn">' + (v.weapons ? 'Weapons: on' : 'Weapons: off') + '</button></div>' +
           '<div class="row"><button class="btn sm" data-a="naiadd"' + (v.players.length >= 8 ? ' disabled' : '') + '>Add AI</button><button class="btn sm" data-a="nairm"' + (v.players.some(p => p.mine) ? '' : ' disabled') + '>Remove AI</button></div>' +
           '<button class="btn go" data-a="nstart"' + (allReady ? '' : ' disabled') + '>Start<small>' + (allReady ? v.players.length + ' driver' + (v.players.length > 1 ? 's' : '') : 'Waiting for everyone to be ready') + '</small></button>'
         : '<button class="btn go" data-a="nready">' + (me.ready ? 'Not ready' : 'Ready') + '<small>The host starts the race</small></button>';
       return '<section class="screen">' + bar(E(v.name), 'nleave', '<span></span>') + '<div class="scroll"><div class="wrap"><div class="res"><div style="display:flex;flex-direction:column;gap:10px">' +
         '<div class="panel nstage"><canvas width="120" height="120" data-mini="' + st.id + '"></canvas><div><span class="pix ss">' + st.country.rally + ' · SS' + (st.si + 1) + ' · ' + kmOf(miniOf(st).len).toFixed(1) + ' km</span><b style="display:block;font-size:20px">' + st.name + '</b><div class="note">' + TOD_NAME[st.tod] + ' · ' + WX_NAME[st.weather] + '</div></div></div>' + ctl + '</div>' +
-        '<div class="panel side"><h3>Drivers ' + v.players.length + ' / 8</h3><table class="board"><tbody>' + rows + '</tbody></table><p class="note">Your car: ' + CAR_BY_ID[me.car || Save.d.car].name + '. Leave and change it in the Garage if you want another. ' + (v.upgrades ? 'Bought upgrades count in this room.' : 'Everybody races stock: upgrades are off in this room.') + '</p></div></div></div></div></section>';
+        '<div class="panel side"><h3>Drivers ' + v.players.length + ' / 8</h3><table class="board"><tbody>' + rows + '</tbody></table><p class="note">Your car: ' + CAR_BY_ID[me.car || Save.d.car].name + '. Leave and change it in the Garage if you want another. ' + (v.upgrades ? 'Bought parts count in this room.' : 'Everybody races stock: parts are off in this room.') + (v.weapons ? ' Weapons are on: F fires, V switches.' : '') + '</p></div></div></div></div></section>';
     },
     npause() {
       const st = G.W.stage;
@@ -3854,8 +3923,13 @@ const UI = (() => {
       case 'gnext': Audio2.click(); garageIdx = (garageIdx + 1) % CARS.length; show('garage'); break;
       case 'paint': Audio2.click(); Save.d.paint[CARS[garageIdx].id] = +v; Save.store(); show('garage'); break;
       case 'gselect': Audio2.click(); Save.d.car = CARS[garageIdx].id; Save.store(); show('garage'); break;
-      case 'upbuy': { const u = UPGRADES.find((x) => x.id === v), L = Save.d.up = Save.d.up || {}, lv = L[v] || 0;
-        if (u && lv < UP_MAX && Save.d.credits >= u.price[lv]) { Save.d.credits -= u.price[lv]; L[v] = lv + 1; Save.store(); Audio2.buy(); toast(u.name + ' level ' + (lv + 1)); show('garage'); } else Audio2.deny(); } break;
+      case 'pbuy': { const p = PART_BY[v], P = partsSave();
+        if (p && !P.own[p.id] && Save.d.credits >= p.price) { Save.d.credits -= p.price; P.own[p.id] = 1; P.eq[p.slot] = p.id; Save.store(); Audio2.buy(); toast(p.name + ' fitted'); show('garage'); } else Audio2.deny(); } break;
+      case 'pequip': { const p = PART_BY[v], P = partsSave();
+        if (p && P.own[p.id]) { if (P.eq[p.slot] === p.id) { delete P.eq[p.slot]; toast('Stock ' + p.slot); } else { P.eq[p.slot] = p.id; toast(p.name + ' fitted'); } Save.store(); Audio2.click(); show('garage'); } } break;
+      case 'wbuy': { const w = WPN_BY[v], own = wpnOwned(), lv = own[v] || 0;
+        if (w && lv < 3 && Save.d.credits >= w.price[lv]) { Save.d.credits -= w.price[lv]; own[v] = lv + 1; if (Save.d.weq.indexOf(v) < 0) Save.d.weq.push(v); Save.store(); Audio2.buy(); toast(w.name + ' ' + GRADE[lv]); show('garage'); } else Audio2.deny(); } break;
+      case 'wequip': { wpnOwned(); const q = Save.d.weq, i = q.indexOf(v); if (i >= 0) q.splice(i, 1); else q.push(v); Save.store(); Audio2.click(); show('garage'); } break;
       case 'gbuy': { const c = CARS[garageIdx]; if (Save.d.credits >= c.price) { Save.d.credits -= c.price; Save.d.owned[c.id] = 1; Save.d.car = c.id; Save.store(); Audio2.buy(); show('garage'); } else Audio2.deny(); } break;
       case 'settings': Audio2.click(); confirmReset = false; show('settings', v || 'title'); break;
       case 'set': {
@@ -3877,6 +3951,7 @@ const UI = (() => {
       case 'nstage': { Audio2.click(); const i = STAGES.findIndex(s => s.id === NET.view.stage); NET.call('stage', { stage: STAGES[(i + +v + STAGES.length) % STAGES.length].id }); } break;
       case 'nstart': Audio2.click(); NET.call('start'); break;
       case 'nups': Audio2.click(); NET.call('upgrades', { on: !NET.view.upgrades }); break;
+      case 'nwpn': Audio2.click(); NET.call('weapons', { on: !NET.view.weapons }); break;
       case 'naiadd': Audio2.click(); NET.call('ai', {}); break;
       case 'nairm': Audio2.click(); NET.call('ai', { remove: true }); break;
       case 'nleave': Audio2.back(); NET.leave(); show('online'); NET.refreshLobby(); break;
@@ -3964,7 +4039,7 @@ const UI = (() => {
   U.hud = (G, dt) => {
     ang += dt * 0.9;
     const tc = $('turn');
-    if (tc) { if (screen === 'champ') { const m = getModel('trophy'); bakeModel(m, 96); const c = tc.getContext('2d'); c.clearRect(0, 0, 96, 72); drawBaked(c, m, 48, 52, ang); } else drawCar(tc, CARS[garageIdx].id, Save.d.paint[CARS[garageIdx].id] || 0, ang); }
+    if (tc) { if (screen === 'champ') { const m = getModel('trophy'); bakeModel(m, 96); const c = tc.getContext('2d'); c.clearRect(0, 0, 96, 72); drawBaked(c, m, 48, 52, ang); } else { const u = partsUp(partsFitted()); drawCar(tc, CARS[garageIdx].id, Save.d.paint[CARS[garageIdx].id] || 0, ang, u && Object.keys(u.vis).length ? u.vis : null); } }
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
     pollPad();
     if (!G.run || $('hud').hidden) return;
@@ -4034,6 +4109,8 @@ const UI = (() => {
   U.finish = (run) => { if (G.attract) return; NET.solo(run); results = bankRun(run); soloPodium(results, run); $('h-notes').innerHTML = ''; noteKey = ''; toast('Finish'); Audio2.call([results.medal === 3 ? 'done_gold' : results.newBest && results.prev != null ? 'done_best' : results.medal === 2 ? 'done_silver' : results.medal === 1 ? 'done_bronze' : 'done_ok']); };
   function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); toastT = 1.8; }
   U.toast = toast;
+  // weapons: hold to fire, a press to switch. Alone F and V; in a duel F and G for player one, ' and ; for player two
+  U.wpnKeys = (p) => p === 2 ? { f: !!(RAW.Quote || RAW.Numpad0), c: !!(RAW.Semicolon || RAW.NumpadDecimal) } : p === 1 ? { f: !!RAW.KeyF, c: !!RAW.KeyG } : { f: !!(RAW.KeyF || (pad.on && pad.fire)), c: !!RAW.KeyV };
   U.readInput2 = (inp) => { inp.steer = (RAW.ArrowRight ? 1 : 0) - (RAW.ArrowLeft ? 1 : 0); inp.thr = RAW.ArrowUp ? 1 : 0; inp.brk = RAW.ArrowDown ? 1 : 0; inp.hb = !!(RAW.ShiftRight || RAW.Slash); inp.boost = !!(RAW.Enter || RAW.Period); };
   // Q, the tyre panel or pad up: during the countdown it sets the starting tyre, after that the tyre for the next pit stop
   function cycleTyre() {
@@ -4056,7 +4133,7 @@ const UI = (() => {
     const dz = (v) => Math.abs(v) < 0.14 ? 0 : (v - sign(v) * 0.14) / 0.86, b = (i) => gp.buttons[i] ? gp.buttons[i].value : 0, pr = (i) => gp.buttons[i] && gp.buttons[i].pressed;
     pad.on = true;
     pad.steer = dz(gp.axes[0] || 0) + (pr(15) ? 1 : 0) - (pr(14) ? 1 : 0);
-    pad.thr = Math.max(b(7), pr(0) ? 1 : 0); pad.brk = Math.max(b(6), pr(2) ? 1 : 0); pad.hb = pr(1) || pr(5); pad.boost = pr(4);
+    pad.thr = Math.max(b(7), pr(0) ? 1 : 0); pad.brk = Math.max(b(6), pr(2) ? 1 : 0); pad.hb = pr(1) || pr(5); pad.boost = pr(4); pad.fire = pr(3);
     const edge = (i) => { const now = pr(i), was = padPrev[i]; padPrev[i] = now; return now && !was; };
     if (edge(9)) { if (G.state === 'race') pause(); else if (G.state === 'paused') resume(); }
     if (edge(3) && G.state === 'race') resetCar(G.run, 0);
@@ -5160,33 +5237,79 @@ function aiStandings(key) {
 }
 
 // ==== 97_upgrades.js ====
-// Parts and the pit crew, bought in the Garage with credits. Levels are the player's, on every car they own.
-// They count solo, against the AI, and online where the host allows them; AI cars and duels run stock.
-const UPGRADES = [
-  { id: 'engine', name: 'Engine', what: 'Acceleration +5% and top speed +3% a level', price: [2500, 6000, 12000] },
-  { id: 'brakes', name: 'Brakes', what: 'Stopping power +12% a level', price: [1500, 4000, 8000] },
-  { id: 'susp', name: 'Suspension', what: 'Grip +3% and loose ground +4% a level', price: [2000, 5000, 10000] },
-  { id: 'turbo', name: 'Gearbox and turbo', what: 'Boost fills 20% faster and shoves 10% harder a level', price: [2000, 5000, 10000] },
-  { id: 'tgrip', name: 'Tyre compound', what: 'Grip +2.5% a level on every tyre', price: [1500, 4000, 9000] },
-  { id: 'twet', name: 'Tyre tread', what: 'Wins back part of the grip that water takes', price: [1200, 3500, 7000] },
-  { id: 'crew', name: 'Pit crew training', what: 'Average stop 4.0 s, 0.4 s shorter a level', price: [2000, 5000, 10000] },
-  { id: 'drill', name: 'Pit crew drills', what: 'Fumbled wheel nut: 16% of stops, 4.5 points fewer a level', price: [1500, 4000, 8000] },
+// Parts and the pit crew, bought in the Garage with credits: each is its own part with its own character, one per
+// slot fitted at a time, on every car the player owns. Fitted parts show on the car. They count solo, against the
+// AI, and online where the host allows them; AI cars and duels run stock.
+const PART_SLOTS = [
+  { id: 'engine', name: 'Engine' }, { id: 'brakes', name: 'Brakes' }, { id: 'susp', name: 'Suspension' }, { id: 'turbo', name: 'Turbo' },
+  { id: 'tyres', name: 'Tyre compound' }, { id: 'tread', name: 'Tread' }, { id: 'crew', name: 'Pit crew' },
 ];
-const UP_MAX = 3;
-function upLevels() { return (typeof Save !== 'undefined' && Save.d && Save.d.up) || {}; }
-function upSpec(base, L) {
-  const s = Object.create(base), e = L.engine || 0, su = L.susp || 0, tb = L.turbo || 0;
-  s.power = base.power * (1 + 0.05 * e); s.top = base.top * (1 + 0.03 * e);
-  s.grip = base.grip * (1 + 0.03 * su); s.loose = base.loose * (1 + 0.04 * su);
-  s.brake = 1 + 0.12 * (L.brakes || 0); s.turbo = 1 + 0.2 * tb; s.boost = 1 + 0.1 * tb;
+const PARTS = [
+  { id: 'e_twin', slot: 'engine', tier: 1, name: 'RF Twin-cam', what: 'Punchy: acceleration +7%', price: 2500, m: { power: 1.07 }, vis: 'bulge' },
+  { id: 'e_v6', slot: 'engine', tier: 2, name: 'Magnetron V6', what: 'Acceleration +9%, top speed +4%', price: 6000, m: { power: 1.09, top: 1.04 }, vis: 'scoop' },
+  { id: 'e_rot', slot: 'engine', tier: 3, name: 'Helicon rotary', what: 'Top speed +10%, acceleration +4%', price: 11000, m: { power: 1.04, top: 1.10 }, vis: 'pipes' },
+  { id: 'e_v8', slot: 'engine', tier: 3, name: 'ICP V8 blower', what: 'Acceleration +15%, top speed +6%, heavy nose: grip −2%', price: 12000, m: { power: 1.15, top: 1.06, grip: 0.98 }, vis: 'blower' },
+  { id: 'b_drill', slot: 'brakes', tier: 1, name: 'Drilled discs', what: 'Stopping +12%', price: 1500, m: { brake: 1.12 }, vis: 0xff9a3c },
+  { id: 'b_cer', slot: 'brakes', tier: 2, name: 'Ceramic discs', what: 'Stopping +22%', price: 4000, m: { brake: 1.22 }, vis: 0xe02d2d },
+  { id: 'b_carb', slot: 'brakes', tier: 3, name: 'Carbon race brakes', what: 'Stopping +34%', price: 8000, m: { brake: 1.34 }, vis: 0xffd34d },
+  { id: 's_rally', slot: 'susp', tier: 1, name: 'Gravel coilovers', what: 'Loose ground +10%, grip +1%', price: 2000, m: { loose: 1.10, grip: 1.01 }, vis: 'flaps' },
+  { id: 's_tarmac', slot: 'susp', tier: 2, name: 'Tarmac dampers', what: 'Grip +6%, loose ground −3%', price: 5000, m: { grip: 1.06, loose: 0.97 }, vis: 'skirts' },
+  { id: 's_active', slot: 'susp', tier: 3, name: 'Active plasma ride', what: 'Grip +7%, loose ground +10%', price: 10000, m: { grip: 1.07, loose: 1.10 }, vis: 'glow' },
+  { id: 't_single', slot: 'turbo', tier: 1, name: 'Single turbo', what: 'Boost fills 20% faster', price: 2000, m: { turbo: 1.2, boost: 1.05 }, vis: 'intake' },
+  { id: 't_twin', slot: 'turbo', tier: 2, name: 'Twin turbo', what: 'Boost fills 30% faster and shoves 15% harder', price: 5000, m: { turbo: 1.3, boost: 1.15 }, vis: 'twin' },
+  { id: 't_ion', slot: 'turbo', tier: 3, name: 'Ion thruster', what: 'Boost fills 55% faster, shoves 12% harder', price: 10000, m: { turbo: 1.55, boost: 1.12 }, vis: 'ion' },
+  { id: 'c_sport', slot: 'tyres', tier: 1, name: 'Sport compound', what: 'Grip +2.5% on every tyre', price: 1500, m: { tgrip: 1 }, vis: 0xf2f2f2 },
+  { id: 'c_race', slot: 'tyres', tier: 2, name: 'Race compound', what: 'Grip +5% on every tyre', price: 4000, m: { tgrip: 2 }, vis: 0xffd34d },
+  { id: 'c_etch', slot: 'tyres', tier: 3, name: 'Plasma-etched compound', what: 'Grip +7.5% on every tyre', price: 9000, m: { tgrip: 3 }, vis: 0x5fd0ff },
+  { id: 'w_cut', slot: 'tread', tier: 1, name: 'Cut tread', what: 'Wins back a little of the grip water takes', price: 1200, m: { twet: 1 }, vis: 1 },
+  { id: 'w_deep', slot: 'tread', tier: 2, name: 'Deep sipes', what: 'Wins back more of the grip water takes', price: 3500, m: { twet: 2 }, vis: 2 },
+  { id: 'w_storm', slot: 'tread', tier: 3, name: 'Storm tread', what: 'Wins back the most grip in the wet', price: 7000, m: { twet: 3 }, vis: 3 },
+  { id: 'k_lab', slot: 'crew', tier: 1, name: 'Lab crew', what: 'Average stop 3.6 s, wheel nut stuck 11% of stops', price: 2000, m: { crew: 1, drill: 1 } },
+  { id: 'k_fab', slot: 'crew', tier: 2, name: 'Fab crew', what: 'Average stop 3.2 s, stuck 7%', price: 5000, m: { crew: 2, drill: 2 } },
+  { id: 'k_pro', slot: 'crew', tier: 3, name: 'Cleanroom pros', what: 'Average stop 2.8 s, stuck 2%', price: 10000, m: { crew: 3, drill: 3 } },
+];
+const PART_BY = PARTS.reduce((m, p) => (m[p.id] = p, m), {});
+// Save.d.parts = { own: {id: 1}, eq: {slot: id} }; the old levels (Save.d.up) become the part of that tier
+function partsSave() {
+  if (typeof Save === 'undefined' || !Save.d) return { own: {}, eq: {} };
+  const d = Save.d;
+  if (!d.parts) {
+    d.parts = { own: {}, eq: {} };
+    const old = d.up || {}, map = { engine: ['e_twin', 'e_v6', 'e_v8'], brakes: ['b_drill', 'b_cer', 'b_carb'], susp: ['s_rally', 's_tarmac', 's_active'], turbo: ['t_single', 't_twin', 't_ion'], tgrip: ['c_sport', 'c_race', 'c_etch'], twet: ['w_cut', 'w_deep', 'w_storm'] };
+    for (const k in map) { const lv = old[k] || 0; if (lv > 0) { const id = map[k][Math.min(3, lv) - 1]; d.parts.own[id] = 1; d.parts.eq[PART_BY[id].slot] = id; } }
+    const kc = Math.max(old.crew || 0, old.drill || 0); if (kc > 0) { const id = ['k_lab', 'k_fab', 'k_pro'][Math.min(3, kc) - 1]; d.parts.own[id] = 1; d.parts.eq.crew = id; }
+  }
+  d.parts.own = d.parts.own || {}; d.parts.eq = d.parts.eq || {};
+  return d.parts;
+}
+function partsFitted() { const P = partsSave(), out = {}; for (const s in P.eq) if (P.own[P.eq[s]] && PART_BY[P.eq[s]]) out[s] = P.eq[s]; return out; }
+// what the fitted parts add up to: multipliers on the car, levels for tyres, tread and crew, tiers and looks
+function partsUp(eq) {
+  const m = { power: 1, top: 1, grip: 1, loose: 1, brake: 1, turbo: 1, boost: 1 }, up = { tgrip: 0, twet: 0, crew: 0, drill: 0, tier: {}, vis: {}, eq: Object.assign({}, eq) };
+  let any = false;
+  for (const s in eq) {
+    const p = PART_BY[eq[s]]; if (!p) continue; any = true;
+    for (const k in p.m) { if (k in m) m[k] *= p.m[k]; else up[k] = p.m[k]; }
+    up.tier[s] = p.tier; if (p.vis != null) up.vis[s] = p.vis;
+  }
+  up.m = m;
+  // the effect looks of the earlier levels follow the tiers
+  up.engine = up.tier.engine || 0; up.brakes = up.tier.brakes || 0; up.susp = up.tier.susp || 0; up.turbo = up.tier.turbo || 0;
+  return any ? up : null;
+}
+function upSpec(base, m) {
+  const s = Object.create(base);
+  s.power = base.power * m.power; s.top = base.top * m.top; s.grip = base.grip * m.grip; s.loose = base.loose * m.loose;
+  s.brake = m.brake; s.turbo = m.turbo; s.boost = m.boost;
   return s;
 }
-function applyUpgrades(run, L) {
-  if (!L || !Object.values(L).some((v) => v > 0)) return;
-  run.up = Object.assign({}, L); run.car.spec = upSpec(run.car.spec, L);
+function applyUpgrades(run, eq) {
+  const up = partsUp(eq || {}); if (!up) return;
+  run.up = up; run.car.spec = upSpec(run.car.spec, up.m);
+  run.car.model = carModel(run.car.spec.id, run.car.paint || 0, up.vis);   // the parts show on the car
 }
-// one stop: about mean ± 0.6 s, and now and then a wheel nut that will not come off. Without levels (the AI) a
-// crew at level 1 of both.
+// one stop: about mean ± 0.6 s, and now and then a wheel nut that will not come off. Without a crew bought (the
+// AI) a crew at level 1.
 function pitStopTime(run) {
   const u = run.up || { crew: 1, drill: 1 }, sp = u.crew || 0, dr = u.drill || 0;
   let t = 4.0 - 0.4 * sp + (Math.random() * 2 - 1) * 0.6;
@@ -5207,6 +5330,317 @@ function crewFrame() {
     });
   }
   G.crew = out.length ? out : null;
+}
+
+// ==== 98_weapons.js ====
+// Shots for the cars behind. Bought in the Garage by grade and equipped there; ammo refills at a pit stop.
+// On in vs AI and duels when Settings say so, and online when the host turns them on.
+//   Ion sputter: a stream of small ions, each knocks the car it hits a little
+//   Radical shell: one slow heavy shell that bursts: cars near it are thrown aside and off the ground
+//   Inhibitor mites: dropped behind; a car that runs over one bogs down for a moment
+const WEAPONS = [
+  { id: 'sp', name: 'Ion sputter', what: 'Hold to stream ions. Each hit knocks the car ahead aside', price: [1500, 4000, 8000], ammo: [24, 36, 48], push: [14, 18, 23], rate: [9, 11, 13] },
+  { id: 'ra', name: 'Radical shell', what: 'One heavy shell that bursts and throws cars off the road', price: [2500, 6000, 12000], ammo: [2, 3, 4], rad: [46, 56, 66], imp: [170, 210, 250] },
+  { id: 'in', name: 'Inhibitor mites', what: 'Dropped behind you. Whoever runs one over bogs down', price: [2000, 5000, 10000], ammo: [2, 3, 4], slow: [0.6, 0.52, 0.45], drag: [0.8, 1.0, 1.25] },
+];
+const WPN_BY = WEAPONS.reduce((m, w) => (m[w.id] = w, m), {});
+const WPN_STOCK = { sp: 1, ra: 1, in: 1 };
+const GRADE = ['I', 'II', 'III'];
+// the Ion sputter I comes with the first car; levels: 0 not owned, 1..3 grade
+function wpnOwned() { const d = Save.d; d.wpn = d.wpn || { sp: 1 }; d.weq = d.weq || ['sp']; return d.wpn; }
+function wpnLoadout(run, lv, eq) {
+  const list = WEAPONS.filter((w) => eq.indexOf(w.id) >= 0 && (lv[w.id] || 0) > 0).map((w) => ({ w, g: lv[w.id] - 1, ammo: w.ammo[lv[w.id] - 1] }));
+  run.wp = list.length ? { list, sel: 0, cool: 0, hold: 0, aiT: 1.5, sw: false } : null;
+}
+function wpnRefill(run) { if (run.wp) for (const s of run.wp.list) s.ammo = s.w.ammo[s.g]; }
+function wpnModeOn(opts) {
+  const s = (typeof Save !== 'undefined' && Save.d && Save.d.set) || {};
+  if (opts.net) return !!opts.net.weapons;
+  if (G.run2) return s.wpnDuel !== 0;
+  if (G.ai) return s.wpnAi !== 0;
+  return false;
+}
+function wpnSetup(opts) {
+  G.shots = []; G.mites = [];
+  G.wpn = wpnModeOn(opts);
+  if (!G.wpn) { G.run.wp = null; return; }
+  const stock = opts.net && !opts.net.upgrades, own = wpnOwned();
+  const lv = stock ? WPN_STOCK : own, eq = stock ? ['sp', 'ra', 'in'] : Save.d.weq;
+  wpnLoadout(G.run, lv, eq);
+  if (G.run2) wpnLoadout(G.run2, lv, eq);
+  if (G.ai) for (const c of G.ai.cars) wpnLoadout(c.run, WPN_STOCK, ['sp', 'ra', 'in']);
+}
+function wpnRuns() {
+  const r = [G.run];
+  if (G.run2) r.push(G.run2);
+  if (G.ai) for (const c of G.ai.cars) r.push(c.run);
+  return r;
+}
+function wpnSlotOf(run) { return run.netSlot != null ? run.netSlot : NET.slot; }
+function wpnFire(run) {
+  const wp = run.wp, s = wp && wp.list[wp.sel];
+  if (!s || s.ammo <= 0 || wp.cool > 0 || run.state !== 'run' || run.pitT > 0) return false;
+  const c = run.car, ca = Math.cos(c.a), sa = Math.sin(c.a), id = s.w.id;
+  let e;
+  if (id === 'sp') { const v = 760, j = (Math.random() - 0.5) * 50; e = { k: 'sp', g: s.g, x: c.x + ca * 18, y: c.y + sa * 18, vx: c.vx + ca * v - sa * j, vy: c.vy + sa * v + ca * j }; wp.cool = 1 / s.w.rate[s.g]; }
+  else if (id === 'ra') { const v = 430; e = { k: 'ra', g: s.g, x: c.x + ca * 20, y: c.y + sa * 20, vx: c.vx * 0.6 + ca * v, vy: c.vy * 0.6 + sa * v }; wp.cool = 0.9; }
+  else { e = { k: 'in', g: s.g, x: c.x - ca * 22, y: c.y - sa * 22, vx: 0, vy: 0 }; wp.cool = 0.6; }
+  s.ammo--;
+  wpnSpawn(e, run, null);
+  if (G.net) (NET.evOut || (NET.evOut = [])).push({ k: e.k, g: e.g, x: Math.round(e.x), y: Math.round(e.y), vx: Math.round(e.vx), vy: Math.round(e.vy), s: wpnSlotOf(run) });
+  if (hasUI && run === G.run || run === G.run2) { if (id === 'ra') Audio2.whoosh(); else if (id === 'in') Audio2.knock(); }
+  return true;
+}
+function wpnSpawn(e, owner, oslot) {
+  if (e.k === 'in') G.mites.push({ x: e.x, y: e.y, g: e.g, life: 30, owner, oslot, born: G.time });
+  else G.shots.push({ k: e.k, g: e.g, x: e.x, y: e.y, vx: e.vx, vy: e.vy, life: e.k === 'sp' ? 0.5 : 1.3, owner, oslot });
+}
+// a shot or mite from another screen in an online room: it hits the cars this screen drives
+function wpnRemote(slot, e) {
+  if (!G.wpn || !e || !WPN_BY[e.k]) return;
+  wpnSpawn({ k: e.k, g: clamp(e.g | 0, 0, 2), x: +e.x, y: +e.y, vx: +e.vx || 0, vy: +e.vy || 0 }, null, e.s != null ? e.s : slot);
+}
+function wpnMine(run, s) { return s.owner === run || (s.owner == null && s.oslot != null && wpnSlotOf(run) === s.oslot && (run === G.run || run.netSlot != null)); }
+function wpnBlast(x, y, g, src) {
+  const W = WPN_BY.ra, R = W.rad[g], imp = W.imp[g];
+  for (const run of wpnRuns()) {
+    const c = run.car, dx = c.x - x, dy = c.y - y, d = Math.hypot(dx, dy);
+    if (d > R || run.state === 'done' || run.pitT > 0) continue;
+    const f = 1 - d / R, ux = d > 0.1 ? dx / d : Math.cos(c.a), uy = d > 0.1 ? dy / d : Math.sin(c.a);
+    c.vx += ux * imp * f; c.vy += uy * imp * f;
+    c.w += (Math.random() < 0.5 ? -1 : 1) * 2.4 * f;
+    if (!c.air && c.z <= 0.5) { c.air = true; c.vz = 60 + 50 * f; }
+    if (run === G.run || run === G.run2) { cam.shake = Math.min(1, cam.shake + 0.5 * f + 0.15); if (hasUI) UI.haptic(60); }
+  }
+  for (let k = 0; k < 34; k++) { const a = Math.random() * TAU, s = 40 + Math.random() * 160; spawnP(0, x, y, 3, Math.cos(a) * s, Math.sin(a) * s, 30 + Math.random() * 40, 0.35 + Math.random() * 0.35, 3 + Math.random() * 3, 8, k < 12 ? '#fff2c2' : k < 24 ? '#ff9a3c' : '#7a6a5a'); }
+  for (let k = 0; k < 12; k++) { const a = Math.random() * TAU, s = 80 + Math.random() * 120; spawnP(1, x, y, 4, Math.cos(a) * s, Math.sin(a) * s, 90 + Math.random() * 80, 0.6, 1.5, 0, '#ffd34d'); }
+  if (hasUI) { const p = G.run.car; const near = Math.hypot(p.x - x, p.y - y); if (near < 500) Audio2.crash(Math.max(0.25, 1 - near / 500)); }
+}
+// one physics step: triggers, the computer drivers, shots, mites, slowed cars, refills
+function wpnStep(dt) {
+  const runs = wpnRuns();
+  // people: hold to fire, a press to switch
+  if (hasUI && !G.attract && !G.auto) {
+    const ps = G.run2 ? [[G.run, 1], [G.run2, 2]] : [[G.run, 0]];
+    for (const [run, p] of ps) {
+      const wp = run.wp; if (!wp) continue;
+      const k = UI.wpnKeys(p);
+      if (k.c && !wp.sw) { wp.sel = (wp.sel + 1) % wp.list.length; if (hasUI && wp.list.length > 1) UI.toast(wpnLabel(wp.list[wp.sel])); }
+      wp.sw = k.c;
+      if (k.f && (wp.list[wp.sel].w.id === 'sp' || !wp.held)) wpnFire(run);
+      wp.held = k.f;
+    }
+  }
+  const field = G.ai ? aiField(G.ai) : runs;
+  for (const run of runs) {
+    const wp = run.wp; if (!wp) continue;
+    if (wp.cool > 0) wp.cool -= dt;
+    if (run.netSlot != null || (G.ai && G.ai.cars.some((c) => c.run === run))) wpnAi(run, field, dt);
+    if (run.pitT > 0) { if (!run._wref) { wpnRefill(run); run._wref = true; if (run === G.run && hasUI) UI.toast('Ammo refilled'); } } else run._wref = false;
+  }
+  // slowed by a mite
+  for (const run of runs) { const c = run.car; if (c.mireT > 0) { c.mireT -= dt; const k = 1 - 1.7 * dt; c.vx *= k; c.vy *= k; } }
+  // shots
+  for (let i = G.shots.length - 1; i >= 0; i--) {
+    const s = G.shots[i];
+    s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
+    let hit = null;
+    for (const run of runs) {
+      if (wpnMine(run, s) || run.state === 'done') continue;
+      const c = run.car; if (c.z > 10) continue;
+      const dx = c.x - s.x, dy = c.y - s.y; if (dx * dx + dy * dy < (s.k === 'ra' ? 196 : 130)) { hit = run; break; }
+    }
+    let wall = false;
+    if (!hit && G.net) for (const o of NET.cars) {
+      if (o.local || !o.s || o.left || o.slot === s.oslot) continue;
+      const dx = o.x - s.x, dy = o.y - s.y; if (dx * dx + dy * dy < 140) { wall = true; break; }   // their own screen moves their car
+    }
+    if (hit && s.k === 'sp') {
+      const c = hit.car, v = Math.hypot(s.vx, s.vy) || 1, push = WPN_BY.sp.push[s.g];
+      c.vx += s.vx / v * push; c.vy += s.vy / v * push; c.w += (Math.random() - 0.5) * 0.9;
+      for (let k = 0; k < 4; k++) spawnP(1, s.x, s.y, 4, (Math.random() - 0.5) * 120, (Math.random() - 0.5) * 120, 60, 0.3, 1, 0, '#bff4ff');
+      if (hasUI && (hit === G.run || hit === G.run2)) { Audio2.knock(); cam.shake = Math.min(1, cam.shake + 0.05); }
+    }
+    if (hit || wall || s.life <= 0) {
+      if (s.k === 'ra') wpnBlast(s.x, s.y, s.g, s);
+      G.shots.splice(i, 1);
+    }
+  }
+  // mites
+  for (let i = G.mites.length - 1; i >= 0; i--) {
+    const m = G.mites[i]; m.life -= dt;
+    let gone = m.life <= 0;
+    if (!gone) for (const run of runs) {
+      if (G.time - m.born < 0.6 && wpnMine(run, m)) continue;       // the dropper drives away from it first
+      const c = run.car; if (c.air) continue;
+      const dx = c.x - m.x, dy = c.y - m.y;
+      if (dx * dx + dy * dy < 200) {
+        const W = WPN_BY.in; c.vx *= W.slow[m.g]; c.vy *= W.slow[m.g]; c.mireT = W.drag[m.g]; c.boostT = 0;
+        for (let k = 0; k < 14; k++) spawnP(1, m.x, m.y, 2, (Math.random() - 0.5) * 140, (Math.random() - 0.5) * 140, 50 + Math.random() * 50, 0.5, 1.6, 0, k & 1 ? '#7a3c8c' : '#c7f06a');
+        if (hasUI && (run === G.run || run === G.run2)) { Audio2.splash(); UI.toast('Inhibitor · bogged down'); }
+        gone = true; break;
+      }
+    }
+    if (!gone && G.net) for (const o of NET.cars) { if (o.local || !o.s || o.left) continue; const dx = o.x - m.x, dy = o.y - m.y; if (dx * dx + dy * dy < 200 && o.slot !== m.oslot) { gone = true; break; } }
+    if (gone) G.mites.splice(i, 1);
+  }
+}
+// computer drivers: stream ions at a car just ahead, a shell when it is close and lined up, a mite when someone is on their tail
+function wpnAi(run, field, dt) {
+  const wp = run.wp; if (!wp || run.state !== 'run' || run.pitT > 0) return;
+  if (wp.hold > 0) { wp.hold -= dt; const s = wp.list[wp.sel]; if (s && s.w.id === 'sp') wpnFire(run); return; }
+  if ((wp.aiT -= dt) > 0) return;
+  wp.aiT = 0.25 + Math.random() * 0.35;
+  const c = run.car, ca = Math.cos(c.a), sa = Math.sin(c.a);
+  let ad = 1e9, bd = 1e9;
+  for (const o of field) {
+    if (o === run || !o.car || o.state === 'done') continue;
+    const dx = o.car.x - c.x, dy = o.car.y - c.y, along = dx * ca + dy * sa, side = -dx * sa + dy * ca;
+    if (along > 20 && along < 320 && Math.abs(side) < 10 + along * 0.1) ad = Math.min(ad, along);
+    if (along < -10 && along > -170 && Math.abs(side) < 16) bd = Math.min(bd, -along);
+  }
+  const pick = (id) => { const k = wp.list.findIndex((s) => s.w.id === id && s.ammo > 0); if (k < 0) return false; wp.sel = k; return true; };
+  if (ad < 230 && Math.random() < 0.3 && pick('ra')) { wpnFire(run); return; }
+  if (ad < 320 && Math.random() < 0.6 && pick('sp')) { wp.hold = 0.35 + Math.random() * 0.4; return; }
+  if (bd < 170 && Math.random() < 0.35 && pick('in')) wpnFire(run);
+}
+function wpnLabel(s) { return s.w.name + ' ' + GRADE[s.g] + ' · ' + s.ammo; }
+// the picture: shots and mites as glowing particles, the HUD box
+function wpnFrame(dt) {
+  for (const s of G.shots) {
+    if (s.k === 'sp') { spawnP(0, s.x, s.y, 4, 0, 0, 0, 0.05, 2.4, 0, '#bff4ff'); spawnP(0, s.x - s.vx * 0.012, s.y - s.vy * 0.012, 4, 0, 0, 0, 0.08, 1.6, 0, '#5fd0ff'); }
+    else { spawnP(0, s.x, s.y, 5, 0, 0, 0, 0.05, 5, 0, '#ffe2a0'); spawnP(0, s.x, s.y, 5, -s.vx * 0.05 + (Math.random() - 0.5) * 20, -s.vy * 0.05 + (Math.random() - 0.5) * 20, 10, 0.35, 3, 6, '#9a8c7c'); }
+  }
+  const t = G.time;
+  for (const m of G.mites) {
+    const p = 1 + 0.25 * Math.sin(t * 9 + m.x);
+    spawnP(0, m.x, m.y, 1, 0, 0, 0, 0.04, 5.5 * p, 0, '#4a1f5c');
+    for (let k = 0; k < 3; k++) { const a = t * 3 + k * 2.1 + m.y; spawnP(0, m.x + Math.cos(a) * 6, m.y + Math.sin(a) * 6, 1, 0, 0, 0, 0.04, 1.4, 0, '#c7f06a'); }
+  }
+  if (!hasUI) return;
+  const e = document.getElementById('h-wpn'); if (!e) return;
+  const show = G.wpn && G.state === 'race' && G.run.wp;
+  if (e.hidden === !!show) e.hidden = !show;
+  if (!show) return;
+  const one = (run, keys) => { const wp = run.wp; if (!wp) return ''; const s = wp.list[wp.sel]; return '<div class="w"><img src="' + partIcon(s.w.id, s.g + 1) + '" alt=""><div><b>' + s.w.name + ' ' + GRADE[s.g] + '</b><span>' + (s.ammo > 0 ? s.ammo + ' left' : 'Empty · refill at a pit stop') + '</span></div><i>' + keys + '</i></div>'; };
+  const html = G.run2 ? one(G.run, 'F · G') + one(G.run2, "' · ;") : one(G.run, 'F fire · V switch');
+  if (e._h !== html) { e._h = html; e.innerHTML = html; }
+}
+// boost flames and upgrade looks on the cars this screen does not drive itself: the remote ones
+function remoteFx(o) {
+  if (!o.s || !o.s.b || o.z > 30) return;
+  const ca = Math.cos(o.a), sa = Math.sin(o.a);
+  for (let k = 0; k < 2; k++) spawnP(0, o.x - ca * 15 + (Math.random() - 0.5) * 4, o.y - sa * 15 + (Math.random() - 0.5) * 4, 3 + (o.z || 0), -ca * 60, -sa * 60, 4, 0.25 + Math.random() * 0.15, 2, 4, Math.random() < 0.5 ? '#8fdcff' : '#c9a6ff');
+}
+// bought parts that show on the car
+const UP_FX = {
+  exhaust: ['#9aa0a8', '#ff9a3c', '#6ad0ff'],
+  brake: ['#ffb347', '#ff5a3c', '#e8f4ff'],
+  glow: ['rgba(80,220,255,0.32)', 'rgba(120,255,160,0.36)', 'rgba(255,210,80,0.42)'],
+  smoke: ['#f4f4f4', '#ffe07a', '#ff8ad8'],
+  boost: ['#8fdcff', '#7ab8ff', '#d38bff'],
+};
+function upFx(run) {
+  const u = run.up; if (!u) return;
+  const c = run.car; if (c.sink > 0) return;
+  const ca = Math.cos(c.a), sa = Math.sin(c.a), sp = c.speed;
+  if (u.susp) spawnP(0, c.x, c.y, 0.3, 0, 0, 0, 0.05, 11 + u.susp * 2, 0, UP_FX.glow[u.susp - 1]);
+  if (c.air) return;
+  if (u.engine && c.thr > 0.5 && Math.random() < 0.35 + 0.15 * u.engine) {
+    const col = UP_FX.exhaust[u.engine - 1], fl = u.engine >= 2;
+    spawnP(0, c.x - ca * 16 - sa * 3, c.y - sa * 16 + ca * 3, 3, -ca * (fl ? 90 : 30) + c.vx * 0.4, -sa * (fl ? 90 : 30) + c.vy * 0.4, 4, fl ? 0.1 : 0.4, fl ? 2.2 : 2.5, fl ? 2 : 5, col);
+  }
+  if (u.turbo && c.boostT > 0) for (let k = 0; k < u.turbo * 2; k++) spawnP(0, c.x - ca * (16 + Math.random() * 10), c.y - sa * (16 + Math.random() * 10), 3, -ca * 110 + c.vx * 0.5 + (Math.random() - 0.5) * 30, -sa * 110 + c.vy * 0.5 + (Math.random() - 0.5) * 30, 4, 0.2 + u.turbo * 0.06, 2.5, 4, UP_FX.boost[u.turbo - 1]);
+  if (u.brakes && c.brk > 0.5 && sp > 60 && Math.random() < 0.3 + 0.15 * u.brakes) {
+    const side = Math.random() < 0.5 ? -6 : 6, along = Math.random() < 0.5 ? -9 : 9;
+    spawnP(1, c.x + ca * along - sa * side, c.y + sa * along + ca * side, 2, c.vx * 0.5 + (Math.random() - 0.5) * 60, c.vy * 0.5 + (Math.random() - 0.5) * 60, 40 + Math.random() * 40, 0.35, 1.2, 0, UP_FX.brake[u.brakes - 1]);
+  }
+  if (u.tgrip && c.slip > 26 && sp > 40 && Math.random() < 0.6) spawnP(0, c.x - ca * 11 + (Math.random() - 0.5) * 8, c.y - sa * 11 + (Math.random() - 0.5) * 8, 2, c.vx * 0.2, c.vy * 0.2, 10, 0.6, 2.5, 6, UP_FX.smoke[u.tgrip - 1]);
+}
+// ---------- pixel icons for parts and weapons: their own picture per part, a richer one per grade ----------
+const ICONS = {};
+const ICON_TINT = ['#5c6370', '#c0814a', '#c9d2dc', '#ffd34d'];
+function partIcon(id, lv, vis) {
+  const key = id + lv + ':' + (vis == null ? '' : vis); if (ICONS[key]) return ICONS[key];
+  if (typeof document === 'undefined' || !document.createElement) return '';
+  const cv = document.createElement('canvas'); cv.width = cv.height = 32;
+  const x = cv.getContext('2d'), T = ICON_TINT[lv] || ICON_TINT[0], D = '#1c2028', L = '#e8edf3';
+  const R = (a, b, w, h, c) => { x.fillStyle = c; x.fillRect(a, b, w, h); };
+  const C = (a, b, r, c) => { x.fillStyle = c; x.beginPath(); x.arc(a, b, r, 0, TAU); x.fill(); };
+  const g = Math.max(1, lv), hex = (n) => '#' + (n >>> 0).toString(16).padStart(6, '0');
+  switch (id) {
+    case 'engine': {   // a block that grows cylinders with the part: 4, 6, 8 and a blower; the rotary is a triangle rotor
+      if (vis === 'pipes') { x.fillStyle = T; x.beginPath(); x.moveTo(16, 5); x.lineTo(27, 24); x.lineTo(5, 24); x.closePath(); x.fill(); C(16, 18, 3.5, D); R(2, 26, 12, 2, '#d8dde6'); R(18, 26, 12, 2, '#d8dde6'); R(0, 25, 3, 4, '#ff6a2a'); R(29, 25, 3, 4, '#ff6a2a'); break; }
+      const n = { bulge: 4, scoop: 6, blower: 8 }[vis] || [3, 4, 6, 8][lv] || 3, w = 4 + n * 2.6;
+      R(16 - w / 2, 14, w, 11, '#4a505c'); R(16 - w / 2, 23, w, 3, D);
+      for (let i = 0; i < n; i++) R(16 - w / 2 + 2 + i * 2.6, 10, 2, 4, T);
+      R(16 - w / 2 - 3, 17, 3, 5, '#6b7280'); R(16 + w / 2, 18, 4, 2, T); R(16 + w / 2 + 3, 18, 2, 6, T);
+      if (vis === 'blower' || (vis == null && lv >= 3)) { R(12, 4, 8, 6, '#d8dde6'); R(13, 2, 6, 2, D); R(18, 5, 2, 3, '#ff9a3c'); }
+      if (vis === 'scoop') { R(11, 6, 10, 4, D); R(12, 7, 8, 2, '#111114'); }
+      break;
+    }
+    case 'brakes': {   // a disc: plain, drilled, carbon; the caliper takes the grade colour
+      C(16, 16, 12, lv >= 3 ? '#2a2d33' : '#9aa3ae'); C(16, 16, 5, D); C(16, 16, 2.5, '#6b7280');
+      if (lv >= 2) for (let i = 0; i < 8; i++) { const a = i * TAU / 8; C(16 + Math.cos(a) * 8.5, 16 + Math.sin(a) * 8.5, 1.1, D); }
+      { const cc = typeof vis === 'number' ? hex(vis) : T; R(23, 8, 6, 16, cc); R(24, 10, 4, 12, D); R(25, 11, 2, 10, cc); }
+      break;
+    }
+    case 'susp': {     // a coil over a damper, more coils per grade, a reservoir on the last
+      R(15, 3, 3, 26, '#6b7280'); R(12, 3, 9, 3, D); R(12, 26, 9, 3, D);
+      const coils = 3 + g;
+      for (let i = 0; i < coils; i++) R(10, 7 + i * (18 / coils), 13, 2, T);
+      if (lv >= 3) { R(23, 9, 5, 12, '#4a505c'); R(24, 10, 3, 10, T); }
+      break;
+    }
+    case 'turbo': {    // a snail housing; twin snails on the last
+      const snail = (cx, cy, r) => { C(cx, cy, r, T); C(cx, cy, r * 0.62, '#4a505c'); C(cx, cy, r * 0.3, D); R(cx, cy - r, r + 4, r * 0.7, T); };
+      if (vis === 'ion') { C(16, 16, 12, '#1b3a52'); for (let r = 11; r > 2; r -= 3) { x.strokeStyle = r & 1 ? '#6ad0ff' : '#bff4ff'; x.lineWidth = 1.5; x.beginPath(); x.arc(16, 16, r, 0, TAU); x.stroke(); } }
+      else if (vis === 'twin' || (vis == null && lv >= 3)) { snail(10, 18, 7); snail(22, 13, 7); } else snail(14, 17, 8 + lv);
+      break;
+    }
+    case 'tgrip': {    // a tyre whose stripe is the compound colour, wider per grade
+      C(16, 16, 13, '#22252b'); C(16, 16, 9, '#3a3f48'); C(16, 16, 5, '#8a929c');
+      x.strokeStyle = typeof vis === 'number' ? hex(vis) : T; x.lineWidth = 1 + lv; x.beginPath(); x.arc(16, 16, 11, 0, TAU); x.stroke();
+      break;
+    }
+    case 'twet': {     // a tread block with more grooves per grade, a drop on the side
+      R(6, 4, 16, 24, '#2a2d33');
+      for (let i = 0; i < 2 + 2 * g; i++) R(6, 6 + i * (22 / (2 + 2 * g)), 16, 1.5, T);
+      R(13, 4, 2, 24, D);
+      C(26, 20, 3, '#6ad0ff'); R(25, 14, 2, 5, '#6ad0ff');
+      break;
+    }
+    case 'crew': {     // helmets: one, two, three
+      const n = Math.max(1, lv);
+      for (let i = 0; i < n; i++) { const cx = 16 + (i - (n - 1) / 2) * 9; C(cx, 14, 5, T); R(cx - 5, 14, 10, 3, D); R(cx - 4, 19, 8, 9, '#4a505c'); }
+      break;
+    }
+    case 'drill': {    // a stopwatch with a wrench across it
+      C(15, 18, 10, '#e8edf3'); C(15, 18, 8, D); R(13, 5, 4, 4, T);
+      x.strokeStyle = T; x.lineWidth = 2; x.beginPath(); x.moveTo(15, 18); x.lineTo(15, 12); x.moveTo(15, 18); x.lineTo(19, 20); x.stroke();
+      for (let i = 0; i < g; i++) R(22 + i * 3, 25 - i * 3, 3, 3, T);
+      break;
+    }
+    case 'sp': {       // a barrel with ions: more ions per grade
+      R(4, 14, 16, 6, '#4a505c'); R(4, 18, 5, 7, D); R(18, 15, 3, 4, T);
+      for (let i = 0; i < 2 + g; i++) C(23 + i * 2.4, 17 + (i & 1 ? -2 : 2), 1.3, '#8fe9ff');
+      break;
+    }
+    case 'ra': {       // a shell with a burst behind; a bigger burst per grade
+      for (let i = 0; i < 6 + 2 * g; i++) { const a = i * TAU / (6 + 2 * g); R(8 + Math.cos(a) * (4 + g), 16 + Math.sin(a) * (4 + g), 2, 2, '#ff9a3c'); }
+      R(10, 13, 14, 7, T); C(24, 16.5, 3.5, T); R(10, 13, 3, 7, D);
+      break;
+    }
+    case 'in': {       // a mite: more legs per grade
+      C(16, 18, 7, '#5b2a6e'); C(16, 11, 4, '#7a3c8c'); C(14, 10, 1, '#c7f06a'); C(18, 10, 1, '#c7f06a');
+      x.strokeStyle = T; x.lineWidth = 1.5; x.beginPath();
+      for (let i = 0; i < 1 + g; i++) { const yy = 15 + i * 3; x.moveTo(9, yy); x.lineTo(4, yy + 2); x.moveTo(23, yy); x.lineTo(28, yy + 2); }
+      x.stroke();
+      break;
+    }
+  }
+  if (lv > 0) for (let i = 0; i < lv; i++) R(2 + i * 4, 28, 3, 2, T);   // grade pips under it
+  return (ICONS[key] = cv.toDataURL());
 }
 
 // ==== 93_rl.js ====
@@ -5366,6 +5800,7 @@ NET.leave = function () {
 };
 window.addEventListener('pagehide', () => { if (NET.room && navigator.sendBeacon) navigator.sendBeacon('/api/rally/rooms/' + NET.room + '/leave?client=' + NET.cid); });
 NET.beginRace = function () {
+  NET.evOut = []; NET.evSeq = 0;
   const v = NET.view, me = v.players.find((p) => p.me);
   if (!me) return;
   NET.racing = true; NET.finished = false; NET.myTime = null; NET.ended = false; NET.results = null;
@@ -5374,7 +5809,7 @@ NET.beginRace = function () {
   for (const p of v.players) NET.names[p.slot] = p.user;
   // keep the seat while the stage loads (slow machines can take a while)
   const ka = setInterval(() => { if (!NET.racing || G.net) { clearInterval(ka); return; } NET.api('rooms/' + v.id + '/state', {}).catch(() => { }); }, 4000);
-  const bots = v.players.filter((p) => p.mine), go = (ai) => UI.startStage(v.stage, false, { slot: v.me, car: me.car, paint: me.paint, bots, ai, upgrades: !!v.upgrades });
+  const bots = v.players.filter((p) => p.mine), go = (ai) => UI.startStage(v.stage, false, { slot: v.me, car: me.car, paint: me.paint, bots, ai, upgrades: !!v.upgrades, weapons: !!v.weapons });
   if (!bots.length) return go(null);
   NET.ai(v.stage).then(go, () => { if (hasUI) UI.toast('No learned AI for this stage: rule bots drive the AI seats'); go(null); });
 };
@@ -5435,8 +5870,10 @@ async function netSend() {
   NET.busy = true; NET.sentT = performance.now();
   const t0 = performance.now();
   try {
-    const pack = (q, st) => ({ x: q.x, y: q.y, a: q.a, z: q.z, vx: q.vx, vy: q.vy, fi: q.fi, roll: q.roll, pitch: q.pitch, st });
+    const pack = (q, st) => ({ x: q.x, y: q.y, a: q.a, z: q.z, vx: q.vx, vy: q.vy, fi: q.fi, roll: q.roll, pitch: q.pitch, b: q.boostT > 0 ? 1 : 0, st });
     const body = pack(c, run.state);
+    if (NET.evOut && NET.evOut.length) body.ev = NET.evOut.splice(0, 8);
+    body.evs = NET.evSeq || 0;
     if (G.ai && G.ai.online) body.ai = G.ai.cars.map((a) => ({ slot: a.slot, s: pack(a.run.car, a.run.state) }));
     const d = await NET.api('rooms/' + room + '/state', body);
     if (NET.room !== room) return;
@@ -5444,6 +5881,8 @@ async function netSend() {
     const rtt = (performance.now() - t0) / 1000;
     if (d.start_in != null && rtt <= NET.bestRtt) { NET.bestRtt = rtt; NET.startLocal = performance.now() / 1000 + d.start_in - rtt / 2; }
     for (const o of d.others) netCar(o);
+    if (d.ev) for (const [seq, slot, e] of d.ev) { if (seq > (NET.evSeq || 0)) { NET.evSeq = seq; wpnRemote(slot, e); } }
+    if (d.ev_seq != null && !NET.evSeq) NET.evSeq = d.ev_seq;
     if (d.ended && !NET.ended) { NET.ended = true; NET.results = d.results; }
   } catch (e) {
     if (e.status === 404 || e.status === 403 || ++NET.fails > 60) { NET.ended = true; NET.results = NET.results || null; if (hasUI) UI.toast('Lost the room'); }
@@ -5648,11 +6087,12 @@ function loadStage(stageId, carId, paint, opts) {
         if (G.W && G.W !== W) for (const ch of G.W.chunks.values()) ch.cv.width = 0;
         G.W = W; G.run = makeRun(W, carId, paint, opts.mode); G.run2 = null;
         if (opts.duel) setupDuel(W, carId, paint);
-        else if (!opts.net || opts.net.upgrades) applyUpgrades(G.run, upLevels());
+        else if (!opts.net || opts.net.upgrades) applyUpgrades(G.run, partsFitted());
         if (opts.net) setupNet(W, opts.net.slot); else netClear();
         G.ai = null; G._lapKey = null;
         if (opts.ai) { setupAi(W, opts.ai); G.ai.run_name = opts.ai.run; }
         if (opts.net && opts.net.bots && opts.net.bots.length) setupNetAi(W, opts.net.bots, opts.net.ai);
+        wpnSetup(opts);
         // circuit weather: one timeline for every car in the race (online: seeded by the room so all screens agree)
         G.wxTL = null; wx.wetTint = null;
         if (W.track.circuit) {
@@ -5705,6 +6145,7 @@ function stepGame(dt) {
     if (G.net) { netCollide(run.car); if (G.ai) for (const c of G.ai.cars) netCollide(c.run.car, true); }
     if (G.ai) { aiStep(); aiCollide(); }
     if (G.run2) duelStep();
+    if (G.wpn) wpnStep(DT);
     if (G.attract && run.state === 'done' && run.doneT > 2.5) { G.run = makeRun(G.W, run.car.spec.id, 0); debris.length = 0; return; }
   }
   if (G.ghostRec && run.state !== 'count') {
@@ -5721,6 +6162,9 @@ function stepGame(dt) {
   if (G.net) netFrame(dt);
   if (G.ai) { aiHud(); aiFastForward(10); }
   crewFrame();
+  if (G.ai) for (const c of G.ai.cars) { const s0 = G.run; G.run = c.run; carEffects(G, dt); G.run = s0; }   // their boosts, dust and marks too
+  if (G.net) for (const o of NET.cars) if (!o.local) remoteFx(o);
+  if (G.wpn || G.shots && G.shots.length) wpnFrame(dt); else if (hasUI) { const e = document.getElementById('h-wpn'); if (e && !e.hidden) e.hidden = true; }
   if (G.W.track.circuit && G.state === 'race') { lapHud(); wxHud(dt); }
   { const e = document.getElementById('h-wx'); if (e) { const on = !!G.wxTL && G.state === 'race' && !G.run2; if (e.hidden === on) e.hidden = !on; } }
   Audio2.update(run, dt, G);
