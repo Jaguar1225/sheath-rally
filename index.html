@@ -3058,7 +3058,7 @@ function renderFrame(G, dt) {
   const csx = scrX(car.x, car.y), csy = scrY(car.x, car.y);
   _item[n] = -1; _dx[n] = csx; _dy[n] = csy; _key[n] = csy + 3; _ord[n] = n; n++;
   if (G.others) for (let j = 0; j < G.others.length; j++) { const oc = G.others[j]; _item[n] = -1000 - j; _dx[n] = scrX(oc.x, oc.y); _dy[n] = scrY(oc.x, oc.y); _key[n] = _dy[n] + 3; _ord[n] = n; n++; }
-  if (G.crew) for (let j = 0; j < G.crew.length; j++) { const oc = G.crew[j]; _item[n] = -1000000 - j; _dx[n] = scrX(oc.x, oc.y); _dy[n] = scrY(oc.x, oc.y); _key[n] = _dy[n] + 2; _ord[n] = n; n++; }
+  if (G.crew) for (let j = 0; j < G.crew.length; j++) { const oc = G.crew[j]; _item[n] = -1000000 - j; _dx[n] = scrX(oc.x, oc.y); _dy[n] = scrY(oc.x, oc.y); _key[n] = oc.ground ? -1e9 + _dy[n] : _dy[n] + 2; _ord[n] = n; n++; }
   if (G.ghost) { const g = G.ghost; _item[n] = -2; _dx[n] = scrX(g.x, g.y); _dy[n] = scrY(g.x, g.y); _key[n] = _dy[n] + 3; _ord[n] = n; n++; }
   for (let i = 0; i < debris.length; i++) { const d = debris[i]; _item[n] = -3 - i; _dx[n] = scrX(d.x, d.y); _dy[n] = scrY(d.x, d.y); _key[n] = _dy[n]; _ord[n] = n; n++; }
   _ord.length = n;
@@ -5841,7 +5841,23 @@ function partIcon(id, lv, vis) {
 //   plasma vents: they erupt every few seconds; a car on one is thrown up and spun
 //   ion crystals: a row across the road; driving through one charges the weapon (weapons on)
 // On in every mode on circuits unless Settings turn them off; always on online, so every screen has the same track.
-const KART_PERIOD = 3.2, KART_ERUPT = 0.8;
+const KART_PERIOD = 3.2, KART_ERUPT = 0.8, RAMP_L = 60, RAMP_H = 14;
+// a wedge across the road: grey deck with yellow and black edges, rising towards the lip
+const _rampModels = {};
+function rampModel(hw) {
+  const w = Math.max(10, Math.round(hw * 2 - 6)), key = w; if (_rampModels[key]) return _rampModels[key];
+  const L = RAMP_L, v = new Vox(L, w, RAMP_H + 1);
+  for (let x = 0; x < L; x++) {
+    const h = Math.max(1, Math.round(RAMP_H * (x + 1) / L));
+    for (let y = 0; y < w; y++) {
+      const edge = y < 2 || y >= w - 2, lip = x >= L - 3;
+      const top = edge || lip ? ((((x >> 2) + (y >> 2)) & 1) ? 0xffd34d : 0x1c1f26) : ((x >> 3) & 1 ? 0x8a8f98 : 0x9aa0a8);
+      v.box(x, y, 0, x + 1, y + 1, h - 1, 0x5c616b);
+      v.set(x, y, h - 1, top);
+    }
+  }
+  return (_rampModels[key] = v.toModel({ noGround: true }));
+}
 function kartLayout(tr) {
   const C = tr.circuit, L = C.L, s0 = tr.startI, P = {}, Q = {};
   // the bend over the next 20 steps at every point of the lap (clear of the line, the grid and the pit lane)
@@ -5904,9 +5920,17 @@ function kartStep(dt) {
         const v = Math.hypot(c.vx, c.vy) || 1; c.vx += c.vx / v * 40; c.vy += c.vy / v * 40;
         if (run === G.run || run === G.run2) { Audio2.whoosh(); cam.shake = Math.min(1, cam.shake + 0.08); }
       }
-      for (const r of K.ramps) if (c.speed > 70 && near(r, 6, r.hw)) {
-        c.air = true; c.vz = Math.min(200, 70 + c.speed * 0.45); c.z = 0.1;
-        if (run === G.run || run === G.run2) Audio2.whoosh();
+      // the ramp is a slope: the car climbs it with the ground and leaves the lip at the slope's angle
+      for (const r of K.ramps) {
+        const dx = c.x - r.x, dy = c.y - r.y, fa = Math.cos(r.a), fs = Math.sin(r.a), along = dx * fa + dy * fs, side = -dx * fs + dy * fa;
+        const on = Math.abs(side) < r.hw - 3 && along > -RAMP_L / 2 && along < RAMP_L / 2;
+        if (on) { c.z = RAMP_H * (along + RAMP_L / 2) / RAMP_L; c._ramp = r; }
+        else if (c._ramp === r) {
+          c._ramp = null;
+          const fwd = c.vx * fa + c.vy * fs;
+          if (along >= RAMP_L / 2 && fwd > 40) { c.air = true; c.z = RAMP_H; c.vz = Math.min(190, fwd * RAMP_H / RAMP_L * 3); if (run === G.run || run === G.run2) Audio2.whoosh(); }
+          else c.z = 0;
+        }
       }
       for (const v of K.vents) {
         const ph = (t + v.ph) % KART_PERIOD; if (ph > KART_ERUPT) continue;
@@ -5938,13 +5962,7 @@ function kartFrame() {
       spawnP(0, p.x + ca * al - sa * sd, p.y + sa * al + ca * sd, 0.4, 0, 0, 0, 0.04, 3, 0, r === lit ? '#ffffff' : '#4fc3ff');
     }
   }
-  for (const r of K.ramps) if (near(r)) {
-    const ca = Math.cos(r.a), sa = Math.sin(r.a);
-    for (let k = -r.hw + 4; k <= r.hw - 4; k += 6) for (let d = 0; d < 3; d++) {
-      const al = -10 + d * 5, x = r.x + ca * al - sa * k, y = r.y + sa * al + ca * k;
-      spawnP(0, x, y, 0.5 + d * 2, 0, 0, 0, 0.04, 2.6, 0, ((k / 6 | 0) + d) & 1 ? '#ffd34d' : '#2a2d33');
-    }
-  }
+  for (const r of K.ramps) if (near(r)) (G.crew || (G.crew = [])).push({ x: r.x, y: r.y, a: r.a, model: r.model || (r.model = rampModel(r.hw)), ground: true });
   for (const v of K.vents) if (near(v)) {
     const ph = (t + v.ph) % KART_PERIOD, up = ph < KART_ERUPT, warn = ph > KART_PERIOD - 0.9;
     spawnP(0, v.x, v.y, 0.3, 0, 0, 0, 0.04, 14, 0, up ? '#ff5ad1' : warn ? (((t * 10) | 0) & 1 ? '#ff5ad1' : '#5a2a6e') : '#4a2a62');
