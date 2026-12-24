@@ -3593,8 +3593,14 @@ function bankRun(run) {
   const posBefore = rallyPos(c), seasonBefore = seasonBoard();
   const out = { t, prev: prev ? prev.t : null, newBest: !prev || t < prev.t, medal: medalFor(stage, t), pay: [], credits: 0, unlockedNext: false };
   const add = (label, n) => { if (n > 0) { out.pay.push([label, n]); out.credits += n; } };
-  add('Stage finished', 150);
-  if (run.hits === 0 && run.resets === 0) add('Clean run', 100);
+  // every finish pays by the stage's length (about 4 CR a second of par: a short stage 160, a circuit 600) and by
+  // how it went, each time: the medal pace, a clean run, a new best. The first medals and rally places pay once on top.
+  const base = Math.round(clamp(parOf(stage), 35, 200) * 0.4) * 10;
+  out.base = base;
+  add('Stage finished', base);
+  if (run.hits === 0 && run.resets === 0) add('Clean run', Math.round(base * 0.3 / 10) * 10);
+  if (out.medal > 0) add(MEDAL_NAMES[out.medal] + ' pace', Math.round(base * [0, 0.2, 0.4, 0.7][out.medal] / 10) * 10);
+  if (prev && t < prev.t) add('New best time', Math.round(base * 0.5 / 10) * 10);
   const paid = d.paidMedal[stage.id] || 0;
   if (out.medal > paid) { add(MEDAL_NAMES[out.medal] + ' medal', MEDAL_PAY[out.medal] - MEDAL_PAY[paid]); d.paidMedal[stage.id] = out.medal; }
   const nextWasOpen = unlocked(stage.ci + 1);
@@ -5200,6 +5206,8 @@ function aiResults(o) {
   rows.sort((a, b) => (a.t == null) - (b.t == null) || a.t - b.t);
   rows.forEach((r, i) => { r.pos = i + 1; r.gap = r.t != null && rows[0].t != null ? r.t - rows[0].t : 0; });
   o.board = rows; o.stagePos = rows.find((r) => r.you).pos; o.vsAi = true;
+  const placePay = o.base ? Math.round(o.base * ([1, 0.6, 0.4, 0.2][o.stagePos - 1] || 0) / 10) * 10 : 0;
+  if (placePay > 0) { o.pay.push(['P' + o.stagePos + ' against the AI', placePay]); o.credits += placePay; Save.d.credits += placePay; }
   // standings against this AI field
   const d = Save.d, key = aiSeriesKey(st), names = A.cars.map((c) => c.name).join('|');
   d.aiSeries = d.aiSeries || {};
