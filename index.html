@@ -5486,7 +5486,7 @@ function wpnTarget(run, id) {
     const ang = Math.abs(Math.atan2(-dx * sa + dy * ca, along)); if (ang > A.cone) return;
     const d = along + ang * 200; if (d < bd) { bd = d; best = { x, y, vx, vy, ref }; }
   };
-  for (const r of wpnRuns()) if (r !== run && r.state !== 'done') look(r.car.x, r.car.y, r.car.vx, r.car.vy, r);
+  for (const r of wpnRuns()) if (r !== run && r.state !== 'done' && !wpnSafe(r)) look(r.car.x, r.car.y, r.car.vx, r.car.vy, r);   // no lock on a car in the pit lane
   if (G.net) for (const o of NET.cars) if (!o.local && o.s && !o.left && o.slot !== wpnSlotOf(run)) look(o.x, o.y, o.s.vx || 0, o.s.vy || 0, o);
   return best;
 }
@@ -5530,7 +5530,7 @@ function wpnRuns() {
 function wpnSlotOf(run) { return run.netSlot != null ? run.netSlot : NET.slot; }
 function wpnFire(run) {
   const wp = run.wp, s = wp && wp.list[wp.sel];
-  if (!s || s.ammo < 1 || wp.cool > 0 || s.jam > 0 || run.state !== 'run' || run.pitT > 0) return false;
+  if (!s || s.ammo < 1 || wp.cool > 0 || s.jam > 0 || run.state !== 'run' || wpnSafe(run)) return false;
   const c = run.car, id = s.w.id, aim = id === 'in' ? c.a : wpnAimDir(run, id, { x: c.x + Math.cos(c.a) * 18, y: c.y + Math.sin(c.a) * 18 });
   const ca = Math.cos(aim), sa = Math.sin(aim);
   let e;
@@ -5570,12 +5570,14 @@ function wpnRemote(slot, e) {
   if (!G.wpn || !e || !WPN_BY[e.k]) return;
   wpnSpawn({ k: e.k, g: clamp(e.g | 0, 0, WPN_MAX - 1), x: +e.x, y: +e.y, vx: +e.vx || 0, vy: +e.vy || 0 }, null, e.s != null ? e.s : slot);
 }
+// the pit lane is a safe zone: nothing there can be hit, and nothing is fired from it
+function wpnSafe(run) { const tr = run.W && run.W.track; return run.pitT > 0 || !!(tr && tr.circuit && inPitLane(tr, run.car.x, run.car.y)); }
 function wpnMine(run, s) { return s.owner === run || (s.owner == null && s.oslot != null && wpnSlotOf(run) === s.oslot && (run === G.run || run.netSlot != null)); }
 function wpnBlast(x, y, g, src) {
   const W = WPN_BY.ra, R = W.rad[g], imp = W.imp[g];
   for (const run of wpnRuns()) {
     const c = run.car, dx = c.x - x, dy = c.y - y, d = Math.hypot(dx, dy);
-    if (d > R || run.state === 'done' || run.pitT > 0 || (src && wpnMine(run, src))) continue;   // a shell never blows up its own car
+    if (d > R || run.state === 'done' || wpnSafe(run) || (src && wpnMine(run, src))) continue;   // a shell never blows up its own car
     const f = 1 - d / R, ux = d > 0.1 ? dx / d : Math.cos(c.a), uy = d > 0.1 ? dy / d : Math.sin(c.a);
     // the shove goes sideways and back in full, but forward only a little: a blast is never a free boost
     const fa = Math.cos(c.a), fs = Math.sin(c.a), along = (ux * fa + uy * fs) * imp * f, side = (-ux * fs + uy * fa) * imp * f;
@@ -5633,7 +5635,7 @@ function wpnStep(dt) {
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
     let hit = null;
     for (const run of runs) {
-      if (wpnMine(run, s) || run.state === 'done') continue;
+      if (wpnMine(run, s) || run.state === 'done' || wpnSafe(run)) continue;
       const c = run.car; if (c.z > 24) continue;
       const dx = c.x - s.x, dy = c.y - s.y; if (dx * dx + dy * dy < (s.k === 'ra' ? 196 : 210)) { hit = run; break; }
     }
@@ -5663,7 +5665,7 @@ function wpnStep(dt) {
     let gone = m.life <= 0;
     if (!gone) for (const run of runs) {
       if (G.time - m.born < 0.6 && wpnMine(run, m)) continue;       // the dropper drives away from it first
-      const c = run.car; if (c.air) continue;
+      const c = run.car; if (c.air || wpnSafe(run)) continue;
       const dx = c.x - m.x, dy = c.y - m.y;
       if (dx * dx + dy * dy < 200) {
         const W = WPN_BY.in; c.vx *= W.slow[m.g]; c.vy *= W.slow[m.g]; c.mireT = W.drag[m.g]; c.boostT = 0;
