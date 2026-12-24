@@ -3830,7 +3830,7 @@ const UI = (() => {
         '<div class="panel opt"><div><b>Auto accelerate</b><span>The car drives itself forward. You steer and brake</span></div><div class="seg">' + [[1, 'On'], [0, 'Off']].map(o => '<button data-a="set" data-k="auto" data-v="' + o[0] + '" class="' + (auto === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div></div>' +
         '<div class="panel opt"><div><b>Ghost car</b><span>Race your own best run</span></div>' + seg('ghost', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Weapons vs AI</b><span>Shots for the cars behind. F fires the weapon fitted in the Garage; driving and drifting charge it</span></div>' + seg('wpnAi', [[1, 'On'], [0, 'Off']]) + '</div>' +
-        '<div class="panel opt"><div><b>Circuit features</b><span>Dash pads, ramps, plasma vents and ion crystals on the circuits</span></div>' + seg('kart', [[1, 'On'], [0, 'Off']]) + '</div>' +
+        '<div class="panel opt"><div><b>Circuit ramps</b><span>A ramp on each circuit\'s longest straight</span></div>' + seg('kart', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Weapons in duels</b><span>Player one F, player two \'</span></div>' + seg('wpnDuel', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Speed in</b></div>' + seg('mph', [[0, 'km/h'], [1, 'mph']]) + '</div>' +
         '<div class="panel opt"><div><b>Vibration</b><span>On phones that support it</span></div>' + seg('vib', [[1, 'On'], [0, 'Off']]) + '</div>' +
@@ -5869,6 +5869,7 @@ function kartLayout(tr) {
   }
   for (let k = lo + 40; k < hi && F.vents.length < 4; k += 3) if (bend[k] > 0.14 && free(k, 80)) { F.vents.push([k, -0.45], [k + 4, 0.45]); take(k); }
   for (let k = lo + 40; k < hi && F.vents.length < 2; k += 3) if (bend[k] > 0.1 && free(k, 45)) { F.vents.push([k, -0.45], [k + 4, 0.45]); take(k); }
+  F.pads = []; F.vents = []; F.gems = [];      // ramps only: no dash pads, vents or crystals on the road
   const out = { pads: [], ramps: [], vents: [], gems: [] };
   for (let lp = 0; lp < C.laps; lp++) {
     const b = s0 + lp * L;
