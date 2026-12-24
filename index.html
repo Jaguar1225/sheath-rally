@@ -51,6 +51,7 @@ button:focus-visible,.swatch:focus-visible{outline:3px solid var(--sun);outline-
 .hull.chg{height:3px;margin:3px 0 0}.hull.chg em{background:#8fe9ff}.hull.heat{height:3px;margin:2px 0 0}#h-wpn u{text-decoration:none;color:#ff6a6a}
 @keyframes popup{0%{opacity:0;margin-top:6px}20%{opacity:1;margin-top:0}100%{opacity:0;margin-top:-18px}}
 .ntag.pop{background:#ffd34d;color:#111;font-weight:700;animation:popup .7s ease-out forwards}
+.meta b.kart{display:inline-block;margin-top:4px;font-size:12px;color:var(--sun)}
 .ntag.lock{outline:2px solid #ff5a5a;outline-offset:2px;color:#ffb0b0}
 .hull{width:150px;height:6px;margin:4px 0 2px;background:rgba(255,255,255,.12);border-radius:3px;overflow:hidden}.hull em{display:block;height:100%;transition:width .15s}
 .ntag .hp{display:block;height:3px;margin-top:2px;background:rgba(255,255,255,.15);border-radius:2px;overflow:hidden}.ntag .hp i{display:block;height:100%}
@@ -3860,7 +3861,7 @@ const UI = (() => {
       let h = '<section class="screen">' + bar(GP.rally, 'title') + '<div class="scroll"><div class="wrap"><div class="plate rhead"><div class="in"><div><b>Circuits</b><p>' + GP.blurb + ' Pit lane beside the main straight: enter before the line, the limiter holds you to 80 km/h, stop in a box with the brake held for new tyres. Once a lap.</p></div><span class="tag">Laps</span></div></div><div class="res"><div style="display:flex;flex-direction:column;gap:10px">';
       GP.stages.forEach((s) => {
         const c = s.circuit, mt = medalTimes(s), bs = b[s.id], lapKm = kmOf(miniOf(s).len) / c.laps;
-        h += '<div class="panel stg"><canvas width="152" height="152" data-mini="' + s.id + '"></canvas><div class="mid"><span class="pix ss">' + s.country.zone.name + ' · ' + c.laps + ' laps × ' + lapKm.toFixed(1) + ' km</span><b>' + s.name + '</b><div class="meta">' + TOD_NAME[s.tod] + ' · ' + s.blurb + '</div>' +
+        h += '<div class="panel stg"><canvas width="152" height="152" data-mini="' + s.id + '"></canvas><div class="mid"><span class="pix ss">' + s.country.zone.name + ' · ' + c.laps + ' laps × ' + lapKm.toFixed(1) + ' km</span><b>' + s.name + '</b><div class="meta">' + TOD_NAME[s.tod] + ' · ' + s.blurb + (CIRCUIT_KART[s.id] ? '<br><b class="kart">' + CIRCUIT_KART[s.id].label + '</b>' : '') + '</div>' +
           '<div class="best num">' + (bs ? medalDot(bs.medal) + fmtTime(bs.t) : '<span style="color:var(--mute)">Not raced</span>') + '</div>' +
           '<div class="tg num"><span>' + medalDot(3) + ' ' + fmtTime(mt[2]) + '</span><span>' + medalDot(2) + ' ' + fmtTime(mt[1]) + '</span><span>' + medalDot(1) + ' ' + fmtTime(mt[0]) + '</span></div></div>' +
           '<div style="display:flex;flex-direction:column;gap:6px"><button class="btn go sm" data-a="drive" data-v="' + s.id + '">Race</button><button class="btn sm" data-a="duel" data-v="' + s.id + '">2P duel</button>' + (NET.avail ? '<button class="btn sm" data-a="vsai" data-v="' + s.id + '">vs AI</button>' : '') + '</div></div>';
@@ -4869,8 +4870,8 @@ function duelHud() {
 const CIRCUITS = [
   { id: 'gp1', zone: 'fi', name: 'Wafer Center Ring', laps: 5, side: -1, tod: 'day', weather: 'clear', blurb: 'Long front straight, a fast sweeper, then the pillar esses and a hairpin back.',
     lap: 's600 s48 r65,63 s46 s543 r169,145 s46 l61,248 s99 l46,84 r53,98 l51,92 r51,107 s89 r63,185 l43,129 s42 s40 l90,34 s252 r125,110 s800 r125,110 s1036' },
-  { id: 'gp2', zone: 'it', name: 'Mask Pattern Circuit', laps: 5, side: 1, tod: 'day', weather: 'clear', blurb: 'Tight first corner and a twisting top section over the pattern grid.',
-    lap: 's600 l84,42 s124 r41,91 l55,110 r43,115 l55,124 s97 s230 l109,67 s112 r44,120 l38,107 r37,129 s99 r47,222 s68 s103 l115.5,200 s800 l115.5,120 s722' },
+  { id: 'gp2', zone: 'it', name: 'Mask Pattern Circuit', laps: 5, side: 1, tod: 'day', weather: 'clear', blurb: 'The finger map: four hairpins back to back up the pattern grid, an S on the way home.',
+    lap: 's600 l90,80 s120 r180,75 s260 l180,75 s260 r180,75 s260 l180,75 s260 s140 l90,80 s420 r40,160 l80,160 r40,160 s1008.1 l90,80 s260.2 l90,80 s640' },
   { id: 'gp3', zone: 'wa', name: 'Wet Bench Circuit', laps: 5, side: 1, tod: 'sunset', weather: 'clear', blurb: 'Fourteen corners: a hairpin and a long run of linked bends around the benches.',
     lap: 's600 s95 l162,128 s45 r70,132 l66,61 r98,60 l47,113 r38,103 l33,96 l70,120 r44,227 l34,122 r36,85 l40,116 s243 r42,105 s102 l108,51 s938 l44.8,110 s300 l83.2,110 s755' },
   { id: 'gp4', zone: 'ma', name: 'Trench Canyon Ring', laps: 5, side: -1, tod: 'day', weather: 'clear', blurb: 'A climbing loop into the trench, a ladder of short turns and a fast exit.',
@@ -4878,6 +4879,14 @@ const CIRCUITS = [
   { id: 'gp5', zone: 'jp', name: 'Load Lock Speedway', laps: 4, side: 1, tod: 'dusk', weather: 'clear', blurb: 'A twisting top end, then the longest straight in the lab. Slipstream and brake late.',
     lap: 's600 l90,34 s40 r156,178 l44,102 r44,95 l35,119 s118 l55,84 r34,87 l49,118 s150 l92,44 s76 r26,345 s108 l51,109 r34,95 l46,99 s2175 l96,110 s800 l96,110 s974' },
 ];
+// each circuit's character (99_kart): the ramps it has and what else it asks of the driver
+const CIRCUIT_KART = {
+  gp1: { kind: 'speed', label: 'Speed ring · two big ramps' },
+  gp2: { kind: 'finger', label: 'Finger map · four hairpins in a row' },
+  gp3: { kind: 'drift', label: 'Drift jumps · kickers before every corner' },
+  gp4: { kind: 'canyon', label: 'Jump canyon · three tall ramps a lap' },
+  gp5: { kind: 'draft', label: 'Slipstream · tuck in behind to be pulled' },
+};
 const CIRCUIT_WIDTH = 110, PIT = { D: 93, half: 22, in0: 330, in1: 190, out0: 300, out1: 440, garages: 8, g0: 160, gap: 50, limit: 166 };
 // the series behaves like one more rally for the classification, medals and credits; each circuit wears its zone's look
 const GP = { id: 'gp', name: 'Circuits', rally: 'Plasma Grand Prix', blurb: 'Five closed circuits raced over laps, with a pit lane for tyres.', surf: 'tarmac', width: CIRCUIT_WIDTH, stages: [], circuit: true };
@@ -4890,7 +4899,7 @@ for (const c of CIRCUITS) {
   GP.stages.push(s); STAGES.push(s); STAGE_BY_ID[s.id] = s; CIRC_BY_SCRIPT.set(s.script, c);
 }
 // par times: the rule bot's race time (skill 1.1) x 1.2, measured with rl/worker.js like the stage pars
-Object.assign(PARS, { gp1: 157.8, gp2: 128.1, gp3: 146.2, gp4: 129.7, gp5: 157.8 });
+Object.assign(PARS, { gp1: 157.8, gp2: 165.3, gp3: 146.2, gp4: 129.7, gp5: 157.8 });   // gp2: the finger map
 
 {
   const lapTrack = buildTrack;
@@ -5844,11 +5853,12 @@ function partIcon(id, lv, vis) {
 const KART_PERIOD = 3.2, KART_ERUPT = 0.8, RAMP_L = 60, RAMP_H = 14;
 // a wedge across the road: grey deck with yellow and black edges, rising towards the lip
 const _rampModels = {};
-function rampModel(hw) {
-  const w = Math.max(10, Math.round(hw * 2 - 6)), key = w; if (_rampModels[key]) return _rampModels[key];
-  const L = RAMP_L, v = new Vox(L, w, RAMP_H + 1);
+function rampModel(hw, L, H) {
+  L = L || RAMP_L; H = H || RAMP_H;
+  const w = Math.max(10, Math.round(hw * 2 - 6)), key = w + ':' + L + ':' + H; if (_rampModels[key]) return _rampModels[key];
+  const v = new Vox(L, w, H + 1);
   for (let x = 0; x < L; x++) {
-    const h = Math.max(1, Math.round(RAMP_H * (x + 1) / L));
+    const h = Math.max(1, Math.round(H * (x + 1) / L));
     for (let y = 0; y < w; y++) {
       const edge = y < 2 || y >= w - 2, lip = x >= L - 3;
       const top = edge || lip ? ((((x >> 2) + (y >> 2)) & 1) ? 0xffd34d : 0x1c1f26) : ((x >> 3) & 1 ? 0x8a8f98 : 0x9aa0a8);
@@ -5858,7 +5868,7 @@ function rampModel(hw) {
   }
   return (_rampModels[key] = v.toModel({ noGround: true }));
 }
-function kartLayout(tr) {
+function kartLayout(tr, sid) {
   const C = tr.circuit, L = C.L, s0 = tr.startI, P = {}, Q = {};
   // the bend over the next 20 steps at every point of the lap (clear of the line, the grid and the pit lane)
   const lo = 200, hi = L - 260, bend = [];
@@ -5866,34 +5876,32 @@ function kartLayout(tr) {
   const straightFor = (k, n) => { for (let j = k; j < k + n; j++) if (j >= hi || bend[j] > 0.06) return false; return true; };
   const used = [], free = (k, gap) => used.every((u) => Math.abs(u - k) > gap), take = (k) => used.push(k);
   const F = { pads: [], ramps: [], vents: [], gems: [] };
-  // dash pads where a corner opens up: the exit of each bend
-  for (let k = lo + 1; k < hi && F.pads.length < 5; k++) if (bend[k - 1] > 0.18 && bend[k] <= 0.18 && free(k, 70)) { F.pads.push([k + 8, (F.pads.length & 1 ? 0.35 : -0.35)]); take(k + 8); }
-  // ramps on the longest clean run (two if there is room), with room to land
+  // ramps by the circuit's character: [step, length, height, launch]
+  const kind = (CIRCUIT_KART[sid] || {}).kind || 'speed';
   const runs = []; let a0 = -1;
-  for (let k = lo; k <= hi; k++) { const st = k < hi && bend[k] <= 0.06; if (st && a0 < 0) a0 = k; if (!st && a0 >= 0) { runs.push([a0, k]); a0 = -1; } }
+  for (let k = lo; k <= hi; k++) { const st = k < hi && bend[k] <= 0.09; if (st && a0 < 0) a0 = k; if (!st && a0 >= 0) { runs.push([a0, k]); a0 = -1; } }
   runs.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]));
-  for (const [ra, rb] of runs) {
-    if (F.ramps.length >= 2) break;
-    const k = ra + Math.min(30, (rb - ra) >> 2);
-    if (rb - k > 38 && free(k, 60)) { F.ramps.push(k); take(k); }
+  const big = (n, Lr, H, kk, gap) => {
+    for (const [ra, rb] of runs) for (let k = ra + 20; k + 34 < rb && F.ramps.length < n; k += gap) if (free(k, 55)) { F.ramps.push([k, Lr, H, kk]); take(k); }
+    if (!F.ramps.length && runs.length) { const [ra, rb] = runs[0]; F.ramps.push([(ra + rb) >> 1, Lr, H, kk]); }
+  };
+  if (kind === 'speed') big(2, 70, 18, 3.1, 999);
+  else if (kind === 'canyon') big(3, 64, 20, 3.3, 75);
+  else big(1, 60, 14, 3, 999);
+  if (kind === 'drift') {            // a low kicker just before each tight bend: the hop that starts a drift
+    for (let k = lo + 1; k < hi && F.ramps.length < 8; k++) if (bend[k - 1] <= 0.12 && bend[k] > 0.12 && free(k - 14, 45)) { F.ramps.push([k - 14, 28, 6, 2.4, true]); take(k - 14); }
   }
-  if (!F.ramps.length && runs.length) { const [ra, rb] = runs[0], k = (ra + rb) >> 1; if (free(k, 40)) { F.ramps.push(k); take(k); } }   // a short run still gets one
-  // crystals and vents on what is left: a row of crystals on the next runs, vents in pairs on the slow bends
-  for (const [ra, rb] of runs) {
-    if (F.gems.length >= 2) break;
-    const k = (ra + rb) >> 1; if (rb - ra > 30 && free(k, 50)) { F.gems.push(k); take(k); }
-  }
-  for (let k = lo + 40; k < hi && F.vents.length < 4; k += 3) if (bend[k] > 0.14 && free(k, 80)) { F.vents.push([k, -0.45], [k + 4, 0.45]); take(k); }
-  for (let k = lo + 40; k < hi && F.vents.length < 2; k += 3) if (bend[k] > 0.1 && free(k, 45)) { F.vents.push([k, -0.45], [k + 4, 0.45]); take(k); }
+  F.draft = kind === 'draft';
   F.pads = []; F.vents = []; F.gems = [];      // ramps only: no dash pads, vents or crystals on the road
   const out = { pads: [], ramps: [], vents: [], gems: [] };
   for (let lp = 0; lp < C.laps; lp++) {
     const b = s0 + lp * L;
     for (const [k, o] of F.pads) out.pads.push(kartAt(tr, b + k, o, { cool: 0 }));
-    for (const k of F.ramps) out.ramps.push(kartAt(tr, b + k, 0, { i: b + k }));
+    for (const [k, Lr, H, kk, kick] of F.ramps) out.ramps.push(kartAt(tr, b + k, 0, { i: b + k, L: Lr, H, k: kk, kick: !!kick }));
     for (const [k, o] of F.vents) out.vents.push(kartAt(tr, b + k, o, { ph: (k * 0.37) % KART_PERIOD }));
     for (const k of F.gems) for (const o of [-0.55, 0, 0.55]) out.gems.push(kartAt(tr, b + k, o, { back: 0 }));
   }
+  out.draft = F.draft;
   return out;
 }
 function kartAt(tr, i, o, extra) {
@@ -5904,7 +5912,7 @@ function kartAt(tr, i, o, extra) {
 function kartSetup(opts) {
   const tr = G.W.track;
   const on = tr.circuit && (opts.net || ((Save.d && Save.d.set) || {}).kart !== 0);
-  G.kart = on ? kartLayout(tr) : null;
+  G.kart = on ? kartLayout(tr, G.W.stage.id) : null;
 }
 // one physics step for the cars this screen drives
 function kartStep(dt) {
@@ -5923,13 +5931,16 @@ function kartStep(dt) {
       // the ramp is a slope: the car climbs it with the ground and leaves the lip at the slope's angle
       for (const r of K.ramps) {
         const dx = c.x - r.x, dy = c.y - r.y, fa = Math.cos(r.a), fs = Math.sin(r.a), along = dx * fa + dy * fs, side = -dx * fs + dy * fa;
-        const on = Math.abs(side) < r.hw - 3 && along > -RAMP_L / 2 && along < RAMP_L / 2;
-        if (on) { c.z = RAMP_H * (along + RAMP_L / 2) / RAMP_L; c._ramp = r; }
+        const on = Math.abs(side) < r.hw - 3 && along > -r.L / 2 && along < r.L / 2;
+        if (on) { c.z = r.H * (along + r.L / 2) / r.L; c._ramp = r; }
         else if (c._ramp === r) {
           c._ramp = null;
           const fwd = c.vx * fa + c.vy * fs;
-          if (along >= RAMP_L / 2 && fwd > 40) { c.air = true; c.z = RAMP_H; c.vz = Math.min(190, fwd * RAMP_H / RAMP_L * 3); if (run === G.run || run === G.run2) Audio2.whoosh(); }
-          else c.z = 0;
+          if (along >= r.L / 2 && fwd > 40) {
+            c.air = true; c.z = r.H; c.vz = Math.min(210, fwd * r.H / r.L * r.k);
+            if (r.kick && Math.abs(c.steer) > 0.3) { c.kdrift = 1.0; c.w += Math.sign(c.steer) * 0.9; }   // off a kicker into the turn: a hop drift
+            if (run === G.run || run === G.run2) Audio2.whoosh();
+          } else c.z = 0;
         }
       }
       for (const v of K.vents) {
@@ -5938,6 +5949,17 @@ function kartStep(dt) {
           c.air = true; c.vz = 150; c.z = 0.1; c.vx *= 0.75; c.vy *= 0.75; c.w += (Math.random() < 0.5 ? -1 : 1) * 3.5; c.hitT = Math.max(c.hitT || 0, 0.6);
           if (run === G.run || run === G.run2) { Audio2.crash(0.5); cam.shake = Math.min(1, cam.shake + 0.4); if (hasUI) UI.toast('Plasma vent!'); }
         }
+      }
+    }
+    if (K.draft && !c.air && c.speed > 120) {
+      let pull = 0;
+      const look = (x, y) => { const dx = x - c.x, dy = y - c.y, al = dx * ca + dy * sa, sd = -dx * sa + dy * ca; if (al > 25 && al < 160 && Math.abs(sd) < 16) pull = Math.max(pull, 1 - (al - 25) / 135); };
+      for (const o of runs) if (o !== run && o.state === 'run') look(o.car.x, o.car.y);
+      if (G.net) for (const o of NET.cars) if (!o.local && o.s && !o.left) look(o.x, o.y);
+      if (pull > 0) {
+        c.vx += ca * 75 * pull * DT; c.vy += sa * 75 * pull * DT; run.gauge = Math.min(1, (run.gauge || 0) + DT * 0.25 * pull);
+        if (Math.random() < 0.5 * pull) spawnP(0, c.x + ca * (20 + Math.random() * 40) + (Math.random() - 0.5) * 16, c.y + sa * (20 + Math.random() * 40) + (Math.random() - 0.5) * 16, 6, -ca * 160, -sa * 160, 0, 0.18, 1.2, 0, 'rgba(255,255,255,0.7)');
+        if ((run === G.run || run === G.run2) && hasUI && !(run._draftMsg > G.time)) { run._draftMsg = G.time + 6; UI.flashTag('Slipstream'); }
       }
     }
     if (G.wpn && run.wp) for (const gm of K.gems) if (t > gm.back && (c.x - gm.x) ** 2 + (c.y - gm.y) ** 2 < 15 * 15) {
@@ -5962,7 +5984,7 @@ function kartFrame() {
       spawnP(0, p.x + ca * al - sa * sd, p.y + sa * al + ca * sd, 0.4, 0, 0, 0, 0.04, 3, 0, r === lit ? '#ffffff' : '#4fc3ff');
     }
   }
-  for (const r of K.ramps) if (near(r)) (G.crew || (G.crew = [])).push({ x: r.x, y: r.y, a: r.a, model: r.model || (r.model = rampModel(r.hw)), ground: true });
+  for (const r of K.ramps) if (near(r)) (G.crew || (G.crew = [])).push({ x: r.x, y: r.y, a: r.a, model: r.model || (r.model = rampModel(r.hw, r.L, r.H)), ground: true });
   for (const v of K.vents) if (near(v)) {
     const ph = (t + v.ph) % KART_PERIOD, up = ph < KART_ERUPT, warn = ph > KART_PERIOD - 0.9;
     spawnP(0, v.x, v.y, 0.3, 0, 0, 0, 0.04, 14, 0, up ? '#ff5ad1' : warn ? (((t * 10) | 0) & 1 ? '#ff5ad1' : '#5a2a6e') : '#4a2a62');
