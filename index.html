@@ -48,6 +48,8 @@ button:focus-visible,.swatch:focus-visible{outline:3px solid var(--sun);outline-
 .up.fitted{background:rgba(255,211,77,.07);border-radius:8px}.up .btn.sm.on{background:var(--sun);color:#111}
 #h-wpn{left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 14px);display:flex;gap:10px;padding:0}
 #h-wpn .w{display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(13,15,21,.72);border-radius:10px;color:var(--paper)}
+.hull{width:150px;height:6px;margin:4px 0 2px;background:rgba(255,255,255,.12);border-radius:3px;overflow:hidden}.hull em{display:block;height:100%;transition:width .15s}
+.ntag .hp{display:block;height:3px;margin-top:2px;background:rgba(255,255,255,.15);border-radius:2px;overflow:hidden}.ntag .hp i{display:block;height:100%}
 #h-wpn img{width:30px;height:30px;image-rendering:pixelated}#h-wpn b{display:block;font-size:13px}#h-wpn span{display:block;font-size:11px;color:var(--mute)}#h-wpn i{font-style:normal;font-size:10px;color:var(--mute);margin-left:6px}
 .ups{margin-top:12px;display:flex;flex-direction:column;gap:6px}.ups .uph{font-size:10px;color:var(--mute);margin:0 0 2px}
 .up{display:flex;align-items:center;gap:10px}.up>div{flex:1;min-width:0}.up b{display:block;font-size:14px}.up span{display:block;font-size:11px;color:var(--mute)}
@@ -2436,7 +2438,7 @@ function stepCar(run, car, inp, dt, fx) {
   car.surf = S.surf; car.shoulder = S.shoulder;
   const ca = Math.cos(car.a), sa = Math.sin(car.a);
   let vf = car.vx * ca + car.vy * sa, vl = -car.vx * sa + car.vy * ca;
-  const boosting = car.boostT > 0, maxV = 269 * sp.top * (boosting ? 1.2 : 1);
+  const boosting = car.boostT > 0, maxV = 269 * sp.top * (boosting ? 1.2 : 1) * (car.hpTop || 1);   // hpTop: damage (98_weapons)
   if (car.air) {
     car.vz -= GRAV * dt; car.z += car.vz * dt;
     car.a += car.w * dt; car.w *= 1 - 1.5 * dt;
@@ -5391,12 +5393,30 @@ function crewFrame() {
 // Five grades each. A hit takes most of the car's sideways grip for a moment (hitT), so a knock turns into a slide.
 const WEAPONS = [
   { id: 'sp', name: 'Ion sputter', what: 'Hold to stream ions. Each hit shoves the car ahead and breaks its grip', price: [1500, 3500, 6000, 9000, 13000],
-    ammo: [24, 32, 40, 50, 60], push: [45, 55, 66, 78, 92], rate: [8, 9.5, 11, 12.5, 14], barrels: [1, 1, 2, 2, 3] },
+    ammo: [24, 32, 40, 50, 60], push: [45, 55, 66, 78, 92], rate: [8, 9.5, 11, 12.5, 14], barrels: [1, 1, 2, 2, 3], dmg: [1.0, 1.2, 1.4, 1.6, 1.8] },   // dmg: per pull, shared by the barrels
   { id: 'ra', name: 'Radical shell', what: 'One heavy shell that bursts and throws cars off the road', price: [2500, 5000, 8000, 12000, 17000],
-    ammo: [2, 3, 3, 4, 5], rad: [58, 68, 78, 90, 104], imp: [320, 380, 440, 510, 590], tubes: [1, 1, 1, 2, 2] },
+    ammo: [2, 3, 3, 4, 5], rad: [58, 68, 78, 90, 104], imp: [320, 380, 440, 510, 590], tubes: [1, 1, 1, 2, 2], dmg: [25, 29, 33, 36, 40] },
   { id: 'in', name: 'Inhibitor mites', what: 'Dropped behind you. Whoever runs one over bogs down and slews', price: [2000, 4500, 7000, 10000, 14000],
-    ammo: [2, 3, 4, 5, 6], slow: [0.55, 0.5, 0.45, 0.4, 0.35], drag: [1.0, 1.2, 1.4, 1.6, 1.8], pair: [1, 1, 1, 2, 2] },
+    ammo: [2, 3, 4, 5, 6], slow: [0.55, 0.5, 0.45, 0.4, 0.35], drag: [1.0, 1.2, 1.4, 1.6, 1.8], pair: [1, 1, 1, 2, 2], dmg: [10, 10, 10, 10, 10] },
 ];
+// Hull: 100 at the start with weapons on. Weapon hits take it down (not walls, not other cars); below 60 the top
+// speed drops 5%, below 30 12%, at 0 by half until a pit stop, where the crew repairs it: up to 3 s on the stop.
+const HP_MAX = 100;
+function wpnDamage(run, n) {
+  if (run.hp == null || n <= 0 || run.state === 'done') return;
+  const was = run.hp; run.hp = Math.max(0, run.hp - n);
+  run.car.hpTop = run.hp <= 0 ? 0.5 : run.hp < 30 ? 0.88 : run.hp < 60 ? 0.95 : 1;
+  if (hasUI && (run === G.run || run === G.run2)) {
+    if (was > 0 && run.hp <= 0) UI.toast('Hull wrecked · half speed until a pit stop');
+    else if (was >= 30 && run.hp < 30) UI.toast('Hull critical · pit to repair');
+  }
+}
+function wpnRepair(run) {
+  if (run.hp == null || run.hp >= HP_MAX) return 0;
+  const crew = run.up ? run.up.crew || 0 : 1, t = (HP_MAX - run.hp) / HP_MAX * 3 * (1 - 0.15 * crew);
+  run.hp = HP_MAX; run.car.hpTop = 1;
+  return t;
+}
 const WPN_MAX = 5;
 const WPN_BY = WEAPONS.reduce((m, w) => (m[w.id] = w, m), {});
 const WPN_STOCK = { sp: 1, ra: 1, in: 1 };
@@ -5424,13 +5444,14 @@ function wpnModeOn(opts) {
 function wpnSetup(opts) {
   G.shots = []; G.mites = [];
   G.wpn = wpnModeOn(opts);
-  if (!G.wpn) { G.run.wp = null; return; }
+  if (!G.wpn) { G.run.wp = null; G.run.hp = null; G.run.car.hpTop = 1; return; }
   const stock = opts.net && !opts.net.upgrades, own = wpnOwned();
   const lv = stock ? WPN_STOCK : own, eq = Save.d.weq;           // a stock room: the same weapon at grade I
   wpnLoadout(G.run, lv, eq);
   if (G.run2) wpnLoadout(G.run2, lv, eq);
   // each AI car is given one weapon at the start and keeps it
   if (G.ai) G.ai.cars.forEach((c, i) => wpnLoadout(c.run, WPN_STOCK, [WEAPONS[(i + (Math.random() * 3 | 0)) % 3].id]));
+  for (const r of wpnRuns()) { r.hp = HP_MAX; r.car.hpTop = 1; }
   for (const r of wpnRuns()) if (r.wp) { const s0 = r.wp.list[0]; r.car.model = carModel(r.car.spec.id, r.car.paint || 0, Object.assign({}, r.up && r.up.vis, { weapon: s0.w.id + (s0.g + 1) })); }
 }
 function wpnRuns() {
@@ -5486,7 +5507,7 @@ function wpnBlast(x, y, g, src) {
     const c = run.car, dx = c.x - x, dy = c.y - y, d = Math.hypot(dx, dy);
     if (d > R || run.state === 'done' || run.pitT > 0) continue;
     const f = 1 - d / R, ux = d > 0.1 ? dx / d : Math.cos(c.a), uy = d > 0.1 ? dy / d : Math.sin(c.a);
-    c.vx += ux * imp * f; c.vy += uy * imp * f;
+    c.vx += ux * imp * f; c.vy += uy * imp * f; wpnDamage(run, W.dmg[g] * (0.4 + 0.6 * f));
     c.w += (Math.random() < 0.5 ? -1 : 1) * (3 + 0.4 * g) * f; c.hitT = Math.max(c.hitT || 0, 0.7 + 0.6 * f);
     if (!c.air && c.z <= 0.5) { c.air = true; c.vz = 90 + 70 * f; }
     if (run === G.run || run === G.run2) { cam.shake = Math.min(1, cam.shake + 0.5 * f + 0.15); if (hasUI) UI.haptic(60); }
@@ -5515,7 +5536,18 @@ function wpnStep(dt) {
     const wp = run.wp; if (!wp) continue;
     if (wp.cool > 0) wp.cool -= dt;
     if (run.netSlot != null || (G.ai && G.ai.cars.some((c) => c.run === run))) wpnAi(run, field, dt);
-    if (run.pitT > 0) { if (!run._wref) { wpnRefill(run); run._wref = true; if (run === G.run && hasUI) UI.toast('Ammo refilled'); } } else run._wref = false;
+    if (run.pitT > 0) {
+      if (!run._wref) {
+        wpnRefill(run); run._wref = true;
+        const rep = wpnRepair(run); run.pitT += rep;
+        if ((run === G.run || run === G.run2) && hasUI) UI.toast(rep > 0.05 ? 'Repairs +' + rep.toFixed(1) + ' s · ammo refilled' : 'Ammo refilled');
+      }
+    } else run._wref = false;
+  }
+  // computer drivers on a circuit box for repairs when the hull is low
+  if (G.W.track.circuit) for (const run of runs) {
+    if (run === G.run || run === G.run2 || run.hp == null || run.hp >= 35 || run.boxCall || run.state !== 'run') continue;
+    pitCall(run, bestTyreFor ? bestTyreFor(run) : run.tyre);
   }
   // slowed by a mite
   for (const run of runs) { const c = run.car; if (c.mireT > 0) { c.mireT -= dt; const k = 1 - 1.7 * dt; c.vx *= k; c.vy *= k; } }
@@ -5536,7 +5568,7 @@ function wpnStep(dt) {
     }
     if (hit && s.k === 'sp') {
       const c = hit.car, v = Math.hypot(s.vx, s.vy) || 1, push = WPN_BY.sp.push[s.g];
-      c.vx += s.vx / v * push; c.vy += s.vy / v * push;
+      c.vx += s.vx / v * push; c.vy += s.vy / v * push; wpnDamage(hit, WPN_BY.sp.dmg[s.g] / WPN_BY.sp.barrels[s.g]);
       c.w += (Math.random() < 0.5 ? -1 : 1) * (0.9 + 0.25 * s.g); c.hitT = Math.max(c.hitT || 0, 0.28 + 0.04 * s.g);
       for (let k = 0; k < 9; k++) spawnP(1, s.x, s.y, 4, (Math.random() - 0.5) * 220, (Math.random() - 0.5) * 220, 70 + Math.random() * 60, 0.35, 1.4, 0, k & 1 ? '#bff4ff' : '#ffffff');
       spawnP(0, s.x, s.y, 5, 0, 0, 0, 0.12, 7, 10, '#8fe9ff');
@@ -5557,7 +5589,7 @@ function wpnStep(dt) {
       const dx = c.x - m.x, dy = c.y - m.y;
       if (dx * dx + dy * dy < 200) {
         const W = WPN_BY.in; c.vx *= W.slow[m.g]; c.vy *= W.slow[m.g]; c.mireT = W.drag[m.g]; c.boostT = 0;
-        c.w += (Math.random() < 0.5 ? -1 : 1) * 1.6; c.hitT = Math.max(c.hitT || 0, 0.5);
+        c.w += (Math.random() < 0.5 ? -1 : 1) * 1.6; c.hitT = Math.max(c.hitT || 0, 0.5); wpnDamage(run, W.dmg[m.g]);
         for (let k = 0; k < 14; k++) spawnP(1, m.x, m.y, 2, (Math.random() - 0.5) * 140, (Math.random() - 0.5) * 140, 50 + Math.random() * 50, 0.5, 1.6, 0, k & 1 ? '#7a3c8c' : '#c7f06a');
         if (hasUI && (run === G.run || run === G.run2)) { Audio2.splash(); UI.toast('Inhibitor · bogged down'); }
         gone = true; break;
@@ -5593,6 +5625,14 @@ function wpnFrame(dt) {
     if (s.k === 'sp') { spawnP(0, s.x, s.y, 4, 0, 0, 0, 0.05, 2.4, 0, '#bff4ff'); spawnP(0, s.x - s.vx * 0.012, s.y - s.vy * 0.012, 4, 0, 0, 0, 0.08, 1.6, 0, '#5fd0ff'); }
     else { spawnP(0, s.x, s.y, 5, 0, 0, 0, 0.05, 5, 0, '#ffe2a0'); spawnP(0, s.x, s.y, 5, -s.vx * 0.05 + (Math.random() - 0.5) * 20, -s.vy * 0.05 + (Math.random() - 0.5) * 20, 10, 0.35, 3, 6, '#9a8c7c'); }
   }
+  for (const run of wpnRuns()) {
+    if (run.hp == null || run.hp >= 60 || run.state === 'done' || Math.random() > (run.hp <= 0 ? 0.9 : run.hp < 30 ? 0.6 : 0.3)) continue;
+    const c = run.car, ca = Math.cos(c.a), sa = Math.sin(c.a), x = c.x + ca * 8, y = c.y + sa * 8;
+    spawnP(0, x, y, 6 + (c.z || 0), c.vx * 0.3 + (Math.random() - 0.5) * 20, c.vy * 0.3 + (Math.random() - 0.5) * 20, 25, 0.9, 3, 9, run.hp < 30 ? '#3a3a40' : '#8a8f98');
+    if (run.hp < 30 && Math.random() < 0.5) spawnP(0, x, y, 6 + (c.z || 0), (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, 30, 0.25, 2.5, 2, Math.random() < 0.5 ? '#ff7a2a' : '#ffd34d');
+    if (run.hp <= 0 && Math.random() < 0.4) spawnP(1, x, y, 4, (Math.random() - 0.5) * 120, (Math.random() - 0.5) * 120, 60, 0.3, 1, 0, '#ffe08a');
+  }
+  if (G.net) for (const o of NET.cars) if (!o.local && o.s && o.s.hp != null && o.s.hp < 60 && Math.random() < 0.4) spawnP(0, o.x, o.y, 8, 0, 0, 25, 0.8, 3, 9, o.s.hp < 30 ? '#3a3a40' : '#8a8f98');
   const t = G.time;
   for (const m of G.mites) {
     const p = 1 + 0.25 * Math.sin(t * 9 + m.x);
@@ -5601,10 +5641,16 @@ function wpnFrame(dt) {
   }
   if (!hasUI) return;
   const e = document.getElementById('h-wpn'); if (!e) return;
-  const show = G.wpn && G.state === 'race' && G.run.wp;
+  const show = G.wpn && G.state === 'race' && (G.run.wp || G.run.hp != null);
   if (e.hidden === !!show) e.hidden = !show;
   if (!show) return;
-  const one = (run, keys) => { const wp = run.wp; if (!wp) return ''; const s = wp.list[wp.sel]; return '<div class="w"><img src="' + partIcon(s.w.id, s.g + 1) + '" alt=""><div><b>' + s.w.name + ' ' + GRADE[s.g] + '</b><span>' + (s.ammo > 0 ? s.ammo + ' left' : 'Empty · refill at a pit stop') + '</span></div><i>' + keys + '</i></div>'; };
+  const one = (run, keys) => {
+    const wp = run.wp, hp = Math.round(run.hp == null ? HP_MAX : run.hp), col = hp <= 0 ? '#ff3b3b' : hp < 30 ? '#ff7a2a' : hp < 60 ? '#ffd34d' : '#7dff9a';
+    const bar = '<div class="hull"><em style="width:' + hp + '%;background:' + col + '"></em></div><span>Hull ' + hp + (hp <= 0 ? ' · wrecked, pit to repair' : hp < 30 ? ' · pit to repair' : '') + '</span>';
+    if (!wp) return '<div class="w"><div>' + bar + '</div></div>';
+    const s = wp.list[wp.sel];
+    return '<div class="w"><img src="' + partIcon(s.w.id, s.g + 1) + '" alt=""><div><b>' + s.w.name + ' ' + GRADE[s.g] + '</b><span>' + (s.ammo > 0 ? s.ammo + ' left' : 'Empty · refill at a pit stop') + '</span>' + bar + '</div><i>' + keys + '</i></div>';
+  };
   const html = G.run2 ? one(G.run, 'F') + one(G.run2, "'") : one(G.run, 'F fire');
   if (e._h !== html) { e._h = html; e.innerHTML = html; }
 }
@@ -5952,11 +5998,11 @@ async function netSend() {
   NET.busy = true; NET.sentT = performance.now();
   const t0 = performance.now();
   try {
-    const pack = (q, st) => ({ x: q.x, y: q.y, a: q.a, z: q.z, vx: q.vx, vy: q.vy, fi: q.fi, roll: q.roll, pitch: q.pitch, b: q.boostT > 0 ? 1 : 0, st });
-    const body = pack(c, run.state);
+    const pack = (q, st, hp) => ({ x: q.x, y: q.y, a: q.a, z: q.z, vx: q.vx, vy: q.vy, fi: q.fi, roll: q.roll, pitch: q.pitch, b: q.boostT > 0 ? 1 : 0, hp: hp == null ? HP_MAX : hp, st });
+    const body = pack(c, run.state, run.hp);
     if (NET.evOut && NET.evOut.length) body.ev = NET.evOut.splice(0, 8);
     body.evs = NET.evSeq || 0;
-    if (G.ai && G.ai.online) body.ai = G.ai.cars.map((a) => ({ slot: a.slot, s: pack(a.run.car, a.run.state) }));
+    if (G.ai && G.ai.online) body.ai = G.ai.cars.map((a) => ({ slot: a.slot, s: pack(a.run.car, a.run.state, a.run.hp) }));
     const d = await NET.api('rooms/' + room + '/state', body);
     if (NET.room !== room) return;
     NET.fails = 0;
@@ -6013,6 +6059,7 @@ function netTags() {
   for (const o of NET.cars) {
     if (o.local) continue;                   // the host's AI cars have their tags from aiHud
     if (!o.tag) { o.tag = document.createElement('div'); o.tag.className = 'ntag'; o.tag.textContent = o.user; box.appendChild(o.tag); }
+    hullTag(o.tag, G.wpn && o.s ? o.s.hp : null);
     const x = (scrX(o.x, o.y) - 1) * f, y = (scrY(o.x, o.y) - o.z - 26 - 1) * f;
     const on = x > -60 && y > -30 && x < V.W * f + 60 && y < V.H * f;
     o.tag.style.display = on ? '' : 'none';
@@ -6106,11 +6153,18 @@ function aiStep() {
   }
 }
 function aiCollide() { rlCollide(G.ai.all, (a, b, v) => { if ((a === G.run || b === G.run) && v > 30) { cam.shake = Math.min(1, cam.shake + 0.2); Audio2.thud(Math.min(1, v / 150)); } }); }
+function hullTag(tag, hp) {
+  if (hp == null) { if (tag._hp) { tag._hp.remove(); tag._hp = null; } return; }
+  if (!tag._hp) { tag._hp = document.createElement('span'); tag._hp.className = 'hp'; tag._hp.appendChild(document.createElement('i')); tag.appendChild(tag._hp); }
+  const v = Math.round(hp); if (tag._hv === v) return; tag._hv = v;
+  const i = tag._hp.firstChild; i.style.width = v + '%'; i.style.background = v <= 0 ? '#ff3b3b' : v < 30 ? '#ff7a2a' : v < 60 ? '#ffd34d' : '#7dff9a';
+}
 function aiHud() {
   const A = G.ai; if (!A) return;
   const box = document.getElementById('h-tags'), dpr = Math.min(3, window.devicePixelRatio || 1), f = V.k / dpr;
   if (box) for (const c of A.cars) {
     if (!c.tag) { c.tag = document.createElement('div'); c.tag.className = 'ntag'; c.tag.textContent = c.name; box.appendChild(c.tag); }
+    hullTag(c.tag, c.run.hp);
     const q = c.run.car, x = (scrX(q.x, q.y) - 1) * f, y = (scrY(q.x, q.y) - q.z - 27) * f, on = x > -60 && y > -30 && x < V.W * f + 60 && y < V.H * f;
     c.tag.style.display = on ? '' : 'none';
     if (on) c.tag.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px) translate(-50%,-100%)';
