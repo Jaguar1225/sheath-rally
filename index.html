@@ -2467,7 +2467,7 @@ function stepCar(run, car, inp, dt, fx) {
       else if (run.state === 'run' || run.state === 'free') vf = Math.max(-80, vf - 130 * trac * car.brk * dt);
     }
     if (!(car.brk > 0)) car.bite = 0;
-    if (car.hb) vf -= sign(vf) * Math.min(Math.abs(vf), 110 * lat * dt * (car.kdrift > 0 ? 0.25 : 1));   // kdrift: a hop drift keeps its speed
+    if (car.hb) vf -= sign(vf) * Math.min(Math.abs(vf), 110 * lat * dt);
     vf -= vf * (0.01 + (drag > 0.5 ? drag * 1.6 : drag * 0.15)) * dt; // road surfaces cost a little top speed; off road and water cost a lot
     if (car.thr === 0 && car.brk === 0) vf -= sign(vf) * Math.min(Math.abs(vf), 14 * dt);
     // sideways grip
@@ -6017,10 +6017,9 @@ function kartFrame() {
   }
 }
 
-// ==== drift hop and instant boost (kart racing feel; people only, the learned drivers never see it) ====
+// ==== drift hop (people only, the learned drivers never see it) ====
 //   hop: press the handbrake while steering at speed: a small hop that swings the tail round into the drift
-//   instant boost: hold a drift for a moment; as it straightens there is a short window (sparks at the back):
-//   lift and press the throttle again in it for a burst of boost
+//   (no speed is held through the drift, and there is no boost out of it)
 function driftAssist(run, inp) {
   const c = run.car, hbE = inp.hb && !run._hbP, thE = inp.thr > 0.5 && !(run._thP > 0.5);
   run._hbP = inp.hb; run._thP = inp.thr;
@@ -6029,15 +6028,8 @@ function driftAssist(run, inp) {
     c.air = true; c.vz = 46; c.z = 0.1; c.w += Math.sign(inp.steer) * 1.1; c.kdrift = 1.2;
     for (let k = 0; k < 6; k++) spawnP(0, c.x + (Math.random() - 0.5) * 14, c.y + (Math.random() - 0.5) * 14, 1, (Math.random() - 0.5) * 50, (Math.random() - 0.5) * 50, 20, 0.35, 3, 5, '#d8d2c8');
   }
-  // a hop drift carries its speed: the travel bends round towards where the car points, losing little
-  if (c.kdrift > 0) {
-    if (inp.hb && c.slip > 12) c.kdrift = Math.max(c.kdrift, 0.25); else c.kdrift -= DT;
-    // the slide stays a slide, but the speed it would scrub off is mostly given back
-    const v = Math.hypot(c.vx, c.vy), keep = (run._kv || v) * (1 - 0.12 * DT);
-    if (!c.air && v > 20 && v < keep) { c.vx *= keep / v; c.vy *= keep / v; }
-  }
-  run._kv = Math.hypot(c.vx, c.vy);
-  // no instant boost out of a drift: the drift only fills the boost gauge, as before
+  // the hop only swings the tail round: no speed is held or given back, the drift loses speed as any slide does
+  if (c.kdrift > 0) c.kdrift -= DT;
 }
 
 // ==== 93_rl.js ====
