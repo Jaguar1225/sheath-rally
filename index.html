@@ -3477,7 +3477,7 @@ function joinSaves(a, b, credits) {
   const [n, o] = (a.stamp || 0) >= (b.stamp || 0) ? [a, b] : [b, a], d = JSON.parse(JSON.stringify(n));
   const each = (k, f) => { const x = o[k] || {}, y = d[k] = d[k] || {}; for (const i in x) y[i] = i in y ? f(y[i], x[i]) : JSON.parse(JSON.stringify(x[i])); };
   each('owned', (y) => y); each('paint', (y) => y); each('seen', (y) => y); each('aiSeries', (y) => y);
-  each('up', (y, x) => { for (const u in x) y[u] = Math.max(y[u] || 0, x[u]); return y; });
+  each('up', Math.max);
   each('best', (y, x) => { const w = !!y.est !== !!x.est ? (y.est ? x : y) : (x.t < y.t ? x : y); return Object.assign({}, w, { medal: Math.max(y.medal || 0, x.medal || 0) }); });
   each('paidMedal', Math.max); each('paidRally', Math.min); each('stats', Math.max);
   d.open = Math.max(d.open || 0, o.open || 0);
