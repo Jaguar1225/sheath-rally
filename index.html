@@ -3328,10 +3328,11 @@ function defaultSave() {
   };
 }
 const Save = {
-  d: defaultSave(), ok: true, cloud: null,
+  d: defaultSave(), ok: true, cloud: null, key: SAVE_KEY, gkey: GHOST_KEY,
   load() {
     try {
-      const s = localStorage.getItem(SAVE_KEY);
+      Acct.resume();
+      const s = localStorage.getItem(this.key);
       if (s) this.merge(JSON.parse(s));
     } catch (e) { this.ok = false; }
   },
@@ -3345,16 +3346,17 @@ const Save = {
       let open = d.open || 0;
       try { for (let ci = 1; ci < COUNTRIES.length && unlocked(ci); ci++) open = Math.max(open, ci); } catch (e) { /* keep what we have */ }
       d.open = open; d.best = {}; d.scoreV = 3;
-      try { for (const s of STAGES) localStorage.removeItem(GHOST_KEY + s.id); localStorage.setItem(SAVE_KEY, JSON.stringify(d)); } catch (e) { /* ignore */ }
+      try { for (const s of STAGES) localStorage.removeItem(this.gkey + s.id); localStorage.setItem(this.key, JSON.stringify(d)); } catch (e) { /* ignore */ }
     }
   },
   store() {
-    this.d.stamp = Date.now();
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.d)); this.ok = true; } catch (e) { this.ok = false; }
+    this.d.stamp = Math.max(Date.now(), (this.d.stamp || 0) + 1);
+    try { localStorage.setItem(this.key, JSON.stringify(this.d)); this.ok = true; } catch (e) { this.ok = false; }
     if (this.cloud) this.cloud.push();
+    Acct.changed();
   },
-  ghost(id) { try { const s = localStorage.getItem(GHOST_KEY + id); return s ? JSON.parse(s) : null; } catch (e) { return null; } },
-  setGhost(id, g) { try { localStorage.setItem(GHOST_KEY + id, JSON.stringify(g)); } catch (e) { /* storage full or blocked: the ghost is a nicety */ } },
+  ghost(id) { try { const s = localStorage.getItem(this.gkey + id) || (Acct.ownsLegacy() ? localStorage.getItem(GHOST_KEY + id) : null); return s ? JSON.parse(s) : null; } catch (e) { return null; } },
+  setGhost(id, g) { try { localStorage.setItem(this.gkey + id, JSON.stringify(g)); } catch (e) { /* storage full or blocked: the ghost is a nicety */ } },
   // optional account save: each player's own private document, when the page is granted a database
   async initCloud(onPull) {
     try {
@@ -3376,17 +3378,112 @@ const Save = {
       const o = snap.exists ? snap.data() : null;
       if (o && o.v === 1 && (o.stamp || 0) > (this.d.stamp || 0)) {
         this.merge(JSON.parse(JSON.stringify(o)));
-        try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.d)); } catch (e) { /* local copy is optional here */ }
+        try { localStorage.setItem(this.key, JSON.stringify(this.d)); } catch (e) { /* local copy is optional here */ }
         if (onPull) onPull();
       } else if (this.d.stamp) c.push();
     } catch (e) { /* no account save in this view */ }
   },
   reset() {
     const set = this.d.set;
-    try { for (const s of STAGES) localStorage.removeItem(GHOST_KEY + s.id); } catch (e) { /* ignore */ }
-    this.d = defaultSave(); this.d.set = set; this.store();
+    try { for (const s of STAGES) { localStorage.removeItem(this.gkey + s.id); if (Acct.ownsLegacy()) localStorage.removeItem(GHOST_KEY + s.id); } } catch (e) { /* ignore */ }
+    this.d = defaultSave(); this.d.set = set; this.d.trackV2 = 1; Acct.erased(); this.store();
   },
 };
+
+// Account save. Served by the community app (npl-agent-core, rally_save.py) the save belongs to the NPL account, so it does not
+// matter which address, browser or PC the game is opened from. The browser keeps a copy per account; the save from before accounts
+// (SAVE_KEY) is added to the first account that opens the game in that browser, and is left in place as a backup.
+// meta: rev and credits of the last save the server is known to have, dirty: changes not on the server yet, sent: last upload tried
+const ACCT_KEY = 'dustline.acct', CLAIM_KEY = 'dustline.claimed';
+const Acct = {
+  user: null, on: false, bad: false, busy: false, timer: 0, meta: null, onPull: null,
+  use(user) {
+    this.user = user; Save.key = SAVE_KEY + '@' + user; Save.gkey = GHOST_KEY + '@' + user + '.';
+    let m = null; try { m = JSON.parse(localStorage.getItem(Save.key + '.meta')); } catch (e) { /* none */ }
+    this.meta = m || { rev: 0, base: 0, dirty: 0, sent: null, force: 0 };
+  },
+  keep() { try { localStorage.setItem(Save.key + '.meta', JSON.stringify(this.meta)); } catch (e) { /* memory only */ } },
+  resume() { const u = localStorage.getItem(ACCT_KEY); if (u && localStorage.getItem(SAVE_KEY + '@' + u)) this.use(u); },
+  ownsLegacy() { try { return !!this.user && localStorage.getItem(CLAIM_KEY) === this.user; } catch (e) { return false; } },
+  changed() { if (!this.meta) return; this.meta.dirty = 1; this.keep(); if (this.on) this.later(800); },
+  erased() { if (this.meta) this.meta.force = 1; },
+  later(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => (this.on ? this.flush() : this.init(this.onPull)), ms); },
+  async call(body) {
+    const text = body && JSON.stringify(body);
+    const r = await fetch('/api/rally/save', { method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
+      headers: body ? { 'Content-Type': 'application/json' } : {}, body: text, keepalive: !!text && text.length < 20000 });
+    if (!r.ok && r.status !== 409) { const e = new Error('save ' + r.status); e.status = r.status; throw e; }
+    const d = await r.json();
+    if (!d || typeof d.user !== 'string') throw new Error('save');
+    return { conflict: r.status === 409, d };
+  },
+  async init(onPull) {
+    this.onPull = onPull;
+    if (!/^https?:$/.test(location.protocol)) return;
+    try { this.take((await this.call()).d); this.on = true; this.bad = false; if (this.meta.dirty) this.later(0); }
+    catch (e) { if (e.status !== 404) { this.bad = !!this.user; this.later(15000); } } // 404: this server has no account saves
+  },
+  // bring what the server has together with what this browser has
+  take(s) {
+    const before = Save.d, claimed = localStorage.getItem(CLAIM_KEY);
+    const old = !claimed && !this.user ? Save.d : null;    // the save from before accounts
+    let mine = this.user === s.user ? Save.d : null;
+    if (!mine) {
+      this.use(s.user);
+      try { mine = JSON.parse(localStorage.getItem(Save.key)); } catch (e) { mine = null; }
+      if (mine && mine.v !== 1) mine = null;
+    }
+    const m = this.meta, srv = s.data && s.data.v === 1 ? s.data : null;
+    if (srv && m.sent && m.sent.stamp === srv.stamp) { m.rev = s.rev; m.base = m.sent.base; if (mine && mine.stamp === srv.stamp) m.dirty = 0; }
+    let d;
+    if (!srv) { d = mine || defaultSave(); m.dirty = mine ? 1 : m.dirty; }
+    else if (!mine || !m.dirty) { d = srv; m.dirty = 0; }
+    else if (m.force || s.rev === m.rev) d = mine;
+    else d = joinSaves(mine, srv, srv.credits + mine.credits - m.base);
+    if (old && hasProgress(old)) { d = joinSaves(old, d, Math.max(old.credits, d.credits)); m.dirty = 1; }
+    m.rev = s.rev; m.base = srv ? srv.credits : 0;
+    Save.merge(JSON.parse(JSON.stringify(d)));
+    if (m.dirty) Save.d.stamp = Math.max(Date.now(), (d.stamp || 0) + 1);
+    try {
+      localStorage.setItem(Save.key, JSON.stringify(Save.d)); localStorage.setItem(ACCT_KEY, s.user);
+      if (!claimed) localStorage.setItem(CLAIM_KEY, s.user);
+      Save.ok = true;
+    } catch (e) { Save.ok = false; }
+    this.keep();
+    if (this.onPull && JSON.stringify(Object.assign({}, before, { stamp: 0 })) !== JSON.stringify(Object.assign({}, Save.d, { stamp: 0 }))) this.onPull();
+  },
+  async flush() {
+    if (!this.on || this.busy || !this.meta.dirty) return;
+    this.busy = true;
+    const m = this.meta, d = JSON.parse(JSON.stringify(Save.d));
+    m.sent = { stamp: d.stamp, base: d.credits }; this.keep();
+    let wait = 0;
+    try {
+      const r = await this.call({ user: this.user, rev: m.rev, data: d });
+      if (r.conflict) this.take(r.d);
+      else { m.rev = r.d.rev; m.base = d.credits; if (Save.d.stamp === d.stamp) { m.dirty = 0; m.force = 0; } this.keep(); }
+      this.bad = false;
+    } catch (e) { this.bad = true; wait = 15000; }
+    this.busy = false;
+    if (this.meta.dirty) this.later(wait);
+  },
+};
+window.addEventListener('pagehide', () => { Acct.flush(); });
+function hasProgress(d) { return !!d && (d.credits > 0 || Object.keys(d.owned || {}).length > 1 || Object.keys(d.best || {}).length > 0 || ((d.stats || {}).runs || 0) > 0); }
+// two saves of one player: nothing earned in either is lost
+function joinSaves(a, b, credits) {
+  if (!hasProgress(a)) return b;
+  if (!hasProgress(b)) return a;
+  const [n, o] = (a.stamp || 0) >= (b.stamp || 0) ? [a, b] : [b, a], d = JSON.parse(JSON.stringify(n));
+  const each = (k, f) => { const x = o[k] || {}, y = d[k] = d[k] || {}; for (const i in x) y[i] = i in y ? f(y[i], x[i]) : JSON.parse(JSON.stringify(x[i])); };
+  each('owned', (y) => y); each('paint', (y) => y); each('seen', (y) => y); each('aiSeries', (y) => y);
+  each('up', (y, x) => { for (const u in x) y[u] = Math.max(y[u] || 0, x[u]); return y; });
+  each('best', (y, x) => { const w = !!y.est !== !!x.est ? (y.est ? x : y) : (x.t < y.t ? x : y); return Object.assign({}, w, { medal: Math.max(y.medal || 0, x.medal || 0) }); });
+  each('paidMedal', Math.max); each('paidRally', Math.min); each('stats', Math.max);
+  d.open = Math.max(d.open || 0, o.open || 0);
+  d.credits = Math.max(0, credits || 0);
+  return d;
+}
 
 function parOf(stage) { return (typeof PARS !== 'undefined' && PARS[stage.id]) || stage_lenGuess(stage); }
 function stage_lenGuess(stage) { return 60; }
@@ -3555,7 +3652,7 @@ const UI = (() => {
         '<p>Seven process zones, twenty-one recipe steps, six plasma sources. Out of the load lock and down onto the wafer.</p></div>' +
         '<div class="tmenu"><button class="btn go" data-a="drive" data-v="' + ns.id + '">' + (drove ? 'Continue' : 'Start rally') + '<small>SS' + (ns.si + 1) + ' ' + ns.name + ' · ' + ns.country.name + '</small></button>' +
         '<div class="row"><button class="btn sm" data-a="rallies">Rallies</button><button class="btn sm" data-a="circuits">Circuits</button>' + (NET.avail ? '<button class="btn sm" data-a="online">Online</button>' : '') + '<button class="btn sm" data-a="garage">Garage</button><button class="btn sm" data-a="settings">Settings</button></div>' +
-        '<div class="tstat"><span><b>' + drove + '</b>/21 stages</span><span><b>' + mc.n + '</b> medals</span><span><b>' + fmtCr(Save.d.credits) + '</b> credits</span>' + (Save.ok ? '' : '<span style="color:var(--bad)">This browser is blocking saves</span>') + '</div></div></section>';
+        '<div class="tstat"><span><b>' + drove + '</b>/21 stages</span><span><b>' + mc.n + '</b> medals</span><span><b>' + fmtCr(Save.d.credits) + '</b> credits</span>' + (Acct.on || Acct.bad ? (Acct.bad ? '<span style="color:var(--bad)">Not saved to your account yet, retrying</span>' : '<span>' + NET.esc(Acct.user) + '</span>') : Save.ok ? '' : '<span style="color:var(--bad)">This browser is blocking saves</span>') + '</div></div></section>';
     },
     rallies() {
       const sb = seasonBoard();
@@ -3616,7 +3713,7 @@ const UI = (() => {
         '<div class="panel opt"><div><b>Shadows</b><span>Turn off if the game runs slowly</span></div>' + seg('gfx', [[1, 'On'], [0, 'Off']]) + '</div>' +
         '<div class="panel opt"><div><b>Full screen</b></div><button class="btn sm" data-a="full">Toggle</button></div>' +
         (settingsFrom === 'pause' ? '' : '<div class="panel opt"><div><b>Erase progress</b><span>' + (confirmReset ? 'This deletes every time, medal, car and credit.' : 'Start the championship again from nothing') + '</span></div>' + (confirmReset ? '<button class="btn sm" data-a="noerase">Keep</button><button class="btn sm" style="background:var(--bad);border-color:var(--bad);color:#2a0606" data-a="erase">Erase</button>' : '<button class="btn sm" data-a="askerase">Erase</button>') + '</div>') +
-        '<p class="note" style="padding:6px 14px">Progress saves in this browser after every stage' + (Save.cloud && Save.cloud.on ? ', and to your Claude account so other devices can pick it up.' : '.') + '</p></div></div></section>';
+        '<p class="note" style="padding:6px 14px">' + (Acct.bad ? 'Could not reach your NPL account. Progress is kept in this browser and sent when the server answers.' : Acct.on ? 'Progress saves to your NPL account (' + NET.esc(Acct.user) + ') after every stage. Ghost cars stay in this browser.' : 'Progress saves in this browser after every stage') + (Acct.on || Acct.bad ? '' : Save.cloud && Save.cloud.on ? ', and to your Claude account so other devices can pick it up.' : '.') + '</p></div></div></section>';
     },
     help(stageId) {
       const auto = set().auto == null ? touchMode : !!set().auto;
@@ -4029,6 +4126,7 @@ const UI = (() => {
     show('title');
     NET.probe().then((ok) => { if (ok && screen === 'title') show('title'); });
     Save.initCloud(() => { migrateTracks(); applySettings(); if (screen === 'title') show('title'); else toast('Progress loaded from your account'); });
+    Acct.init(() => { migrateTracks(); applySettings(); if (screen === 'title' || screen === 'garage') show(screen); else toast('Progress loaded from your account'); });
     const ns = nextStage();
     loadStage(ns.id, 'kestrel', 0, { attract: true, quiet: true }).then(() => { G.W.bakedAll = true; });
   };
