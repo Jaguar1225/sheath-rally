@@ -5413,8 +5413,8 @@ function crewFrame() {
 //   Inhibitor mites: dropped behind; a car that runs over one bogs down for a moment
 // Five grades each. A hit takes most of the car's sideways grip for a moment (hitT), so a knock turns into a slide.
 const WEAPONS = [
-  { id: 'sp', name: 'Ion sputter', what: 'Hold to stream ions. Each hit shoves the car ahead and breaks its grip', price: [1500, 3500, 6000, 9000, 13000],
-    ammo: [24, 32, 40, 50, 60], push: [45, 55, 66, 78, 92], rate: [8, 9.5, 11, 12.5, 14], barrels: [1, 1, 2, 2, 3], dmg: [1.0, 1.2, 1.4, 1.6, 1.8] },   // dmg: per pull, shared by the barrels
+  { id: 'sp', name: 'Ion sputter', what: 'Hold to stream ions. Each hit knocks the car sideways, breaks its grip and wears its hull', price: [1500, 3500, 6000, 9000, 13000],
+    ammo: [24, 32, 40, 50, 60], push: [16, 19, 22, 26, 30], rate: [8, 9.5, 11, 12.5, 14], barrels: [1, 1, 2, 2, 3], dmg: [3.0, 3.4, 3.8, 4.2, 4.6] },   // dmg: per pull, split over the barrels by their square root
   { id: 'ra', name: 'Radical shell', what: 'One heavy shell that bursts and throws cars off the road', price: [2500, 5000, 8000, 12000, 17000],
     ammo: [2, 3, 3, 4, 5], rad: [58, 68, 78, 90, 104], imp: [320, 380, 440, 510, 590], tubes: [1, 1, 1, 2, 2], dmg: [25, 29, 33, 36, 40] },
   { id: 'in', name: 'Inhibitor mites', what: 'Dropped behind you. Whoever runs one over bogs down and slews', price: [2000, 4500, 7000, 10000, 14000],
@@ -5426,9 +5426,16 @@ const HP_MAX = 100;
 function wpnDamage(run, n) {
   if (run.hp == null || n <= 0 || run.state === 'done') return;
   const was = run.hp; run.hp = Math.max(0, run.hp - n);
-  run.car.hpTop = run.hp <= 0 ? 0.5 : run.hp < 30 ? 0.88 : run.hp < 60 ? 0.95 : 1;
+  if (was > 0 && run.hp <= 0) {      // shot down: the car spins to a stop in a shower of sparks, then limps on with a patched hull
+    const c = run.car; c.vx *= 0.12; c.vy *= 0.12; c.w += (Math.random() < 0.5 ? -1 : 1) * 7; c.hitT = Math.max(c.hitT || 0, 1.6);
+    run.wreckT = 1.6; run.hp = 30;
+    for (let k = 0; k < 40; k++) { const a = Math.random() * TAU, v = 60 + Math.random() * 200; spawnP(1, c.x, c.y, 6, Math.cos(a) * v, Math.sin(a) * v, 80 + Math.random() * 120, 0.7, 1.6, 0, k & 1 ? '#ffd34d' : '#ff7a3c'); }
+    for (let k = 0; k < 14; k++) spawnP(0, c.x + (Math.random() - 0.5) * 20, c.y + (Math.random() - 0.5) * 20, 8, 0, 0, 30, 1.4, 6, 10, 'rgba(60,60,60,0.6)');
+    if (hasUI) { const p = G.run.car, near = Math.hypot(p.x - c.x, p.y - c.y); if (near < 600) Audio2.crash(Math.max(0.3, 1 - near / 600)); if (run !== G.run && run !== G.run2 && near < 900) UI.flashTag('Shot down!'); }
+  }
+  run.car.hpTop = run.hp < 30 ? 0.88 : run.hp < 60 ? 0.95 : 1;
   if (hasUI && (run === G.run || run === G.run2)) {
-    if (was > 0 && run.hp <= 0) UI.toast('Hull wrecked · half speed until a pit stop');
+    if (was > 0 && run.wreckT === 1.6) { UI.toast('Shot down · hull patched to 30, pit to repair'); run.wreckT = 1.59; }
     else if (was >= 30 && run.hp < 30) UI.toast('Hull critical · pit to repair');
   }
 }
@@ -5469,7 +5476,7 @@ function wpnCharge(run, dt) {
 }
 // aim help: the nearest car in a cone ahead within range, led by its speed; the shot turns towards it by at
 // most the cone's half angle
-const AIM = { sp: { cone: 0.42, range: 430, v: 780 }, ra: { cone: 0.32, range: 520, v: 440 } };
+const AIM = { sp: { cone: 0.42, range: 370, v: 780 }, ra: { cone: 0.32, range: 520, v: 440 } };
 function wpnTarget(run, id) {
   const A = AIM[id]; if (!A) return null;
   const c = run.car, ca = Math.cos(c.a), sa = Math.sin(c.a);
@@ -5486,8 +5493,9 @@ function wpnTarget(run, id) {
 function wpnAimDir(run, id, from) {
   const c = run.car, t = wpnTarget(run, id); let a = c.a;
   if (t) {
-    const v = AIM[id].v, d = Math.hypot(t.x - from.x, t.y - from.y), tt = d / v;
-    const want = Math.atan2(t.y + (t.vy - c.vy * 0.6) * tt - from.y, t.x + (t.vx - c.vx * 0.6) * tt - from.x);
+    // a shot keeps the car's own speed (an ion all of it, a shell 60%): lead the target by what is left over
+    const v = AIM[id].v, carry = id === 'sp' ? 1 : 0.6, d = Math.hypot(t.x - from.x, t.y - from.y), tt = d / v;
+    const want = Math.atan2(t.y + (t.vy - c.vy * carry) * tt - from.y, t.x + (t.vx - c.vx * carry) * tt - from.x);
     a = c.a + clamp(angDiff(want, c.a), -AIM[id].cone, AIM[id].cone);
   }
   run.wp.lock = t ? t.ref : null;
@@ -5567,9 +5575,12 @@ function wpnBlast(x, y, g, src) {
   const W = WPN_BY.ra, R = W.rad[g], imp = W.imp[g];
   for (const run of wpnRuns()) {
     const c = run.car, dx = c.x - x, dy = c.y - y, d = Math.hypot(dx, dy);
-    if (d > R || run.state === 'done' || run.pitT > 0) continue;
+    if (d > R || run.state === 'done' || run.pitT > 0 || (src && wpnMine(run, src))) continue;   // a shell never blows up its own car
     const f = 1 - d / R, ux = d > 0.1 ? dx / d : Math.cos(c.a), uy = d > 0.1 ? dy / d : Math.sin(c.a);
-    c.vx += ux * imp * f; c.vy += uy * imp * f; wpnDamage(run, W.dmg[g] * (0.4 + 0.6 * f));
+    // the shove goes sideways and back in full, but forward only a little: a blast is never a free boost
+    const fa = Math.cos(c.a), fs = Math.sin(c.a), along = (ux * fa + uy * fs) * imp * f, side = (-ux * fs + uy * fa) * imp * f;
+    const fwd = Math.min(along, 40 * f);
+    c.vx += fa * fwd - fs * side; c.vy += fs * fwd + fa * side; wpnDamage(run, W.dmg[g] * (0.4 + 0.6 * f));
     c.w += (Math.random() < 0.5 ? -1 : 1) * (3 + 0.4 * g) * f; c.hitT = Math.max(c.hitT || 0, 0.7 + 0.6 * f);
     if (!c.air && c.z <= 0.5) { c.air = true; c.vz = 90 + 70 * f; }
     if (run === G.run || run === G.run2) { cam.shake = Math.min(1, cam.shake + 0.5 * f + 0.15); if (hasUI) UI.haptic(60); }
@@ -5597,6 +5608,7 @@ function wpnStep(dt) {
   for (const run of runs) {
     const wp = run.wp; if (!wp) continue;
     if (wp.cool > 0) wp.cool -= dt;
+    if (run.wreckT > 0) { run.wreckT -= dt; const c = run.car; c.vx *= 1 - 4 * dt; c.vy *= 1 - 4 * dt; }
     wpnCharge(run, dt);
     if (run === G.run && !(wp.lockT > 0)) { wp.lockT = 0.1; wpnAimDir(run, wp.list[0].w.id === 'in' ? 'sp' : wp.list[0].w.id, run.car); } else if (wp.lockT > 0) wp.lockT -= dt;
     if (run.netSlot != null || (G.ai && G.ai.cars.some((c) => c.run === run))) wpnAi(run, field, dt);
@@ -5622,8 +5634,8 @@ function wpnStep(dt) {
     let hit = null;
     for (const run of runs) {
       if (wpnMine(run, s) || run.state === 'done') continue;
-      const c = run.car; if (c.z > 10) continue;
-      const dx = c.x - s.x, dy = c.y - s.y; if (dx * dx + dy * dy < (s.k === 'ra' ? 196 : 130)) { hit = run; break; }
+      const c = run.car; if (c.z > 24) continue;
+      const dx = c.x - s.x, dy = c.y - s.y; if (dx * dx + dy * dy < (s.k === 'ra' ? 196 : 210)) { hit = run; break; }
     }
     let wall = false;
     if (!hit && G.net) for (const o of NET.cars) {
@@ -5632,7 +5644,9 @@ function wpnStep(dt) {
     }
     if (hit && s.k === 'sp') {
       const c = hit.car, v = Math.hypot(s.vx, s.vy) || 1, push = WPN_BY.sp.push[s.g];
-      c.vx += s.vx / v * push; c.vy += s.vy / v * push; wpnDamage(hit, WPN_BY.sp.dmg[s.g] / WPN_BY.sp.barrels[s.g]);
+      { const ux = s.vx / v, uy = s.vy / v, fa = Math.cos(c.a), fs = Math.sin(c.a), al = (ux * fa + uy * fs) * push, sd = (-ux * fs + uy * fa) * push, fw = Math.min(al, 6);
+        c.vx += fa * fw - fs * sd; c.vy += fs * fw + fa * sd; }   // a hit from behind knocks the car sideways, not along faster
+      wpnDamage(hit, WPN_BY.sp.dmg[s.g] / Math.sqrt(WPN_BY.sp.barrels[s.g]));
       c.w += (Math.random() < 0.5 ? -1 : 1) * (0.9 + 0.25 * s.g); c.hitT = Math.max(c.hitT || 0, 0.28 + 0.04 * s.g);
       for (let k = 0; k < 9; k++) spawnP(1, s.x, s.y, 4, (Math.random() - 0.5) * 220, (Math.random() - 0.5) * 220, 70 + Math.random() * 60, 0.35, 1.4, 0, k & 1 ? '#bff4ff' : '#ffffff');
       spawnP(0, s.x, s.y, 5, 0, 0, 0, 0.12, 7, 10, '#8fe9ff');
@@ -6021,21 +6035,7 @@ function driftAssist(run, inp) {
     if (!c.air && v > 20 && v < keep) { c.vx *= keep / v; c.vy *= keep / v; }
   }
   run._kv = Math.hypot(c.vx, c.vy);
-  if (c.slip > 22 && c.speed > 70 && !c.air) { run._drift = (run._drift || 0) + DT; run._ib = 0; }
-  else if (run._drift > 0.25 && c.slip < 14) { run._ib = 0.4; run._drift = 0; }
-  else if (!(c.slip > 12)) run._drift = 0;
-  if (run._ib > 0) {
-    run._ib -= DT;
-    const ca = Math.cos(c.a), sa = Math.sin(c.a);
-    if (Math.random() < 0.6) spawnP(1, c.x - ca * 14 + (Math.random() - 0.5) * 10, c.y - sa * 14 + (Math.random() - 0.5) * 10, 2, (Math.random() - 0.5) * 80, (Math.random() - 0.5) * 80, 50, 0.25, 1.2, 0, '#fff3a0');
-    if (thE) {
-      run._ib = 0; c.boostT = Math.max(c.boostT, 0.55);
-      const v = Math.hypot(c.vx, c.vy) || 1; c.vx += c.vx / v * 30; c.vy += c.vy / v * 30;
-      for (let k = 0; k < 14; k++) spawnP(0, c.x - ca * 16, c.y - sa * 16, 3, -ca * 140 + (Math.random() - 0.5) * 60, -sa * 140 + (Math.random() - 0.5) * 60, 10, 0.3, 3, 4, k & 1 ? '#fff6b0' : '#8fdcff');
-      run.ibN = (run.ibN || 0) + 1;
-      if (hasUI) { Audio2.whoosh(); UI.flashTag && UI.flashTag('Instant boost'); }
-    }
-  }
+  // no instant boost out of a drift: the drift only fills the boost gauge, as before
 }
 
 // ==== 93_rl.js ====
