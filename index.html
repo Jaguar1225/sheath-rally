@@ -45,6 +45,11 @@ button:focus-visible,.swatch:focus-visible{outline:3px solid var(--sun);outline-
 .pico{width:40px;height:40px;image-rendering:pixelated;border-radius:6px;background:#141820;box-shadow:inset 0 0 0 2px #2a2f3a;flex:none}
 .pico.t4{box-shadow:inset 0 0 0 2px #7fe0ff,0 0 10px rgba(127,224,255,.4)}.pico.t5{box-shadow:inset 0 0 0 2px #d38bff,0 0 12px rgba(211,139,255,.5)}
 .pico.t1{box-shadow:inset 0 0 0 2px #c0814a}.pico.t2{box-shadow:inset 0 0 0 2px #c9d2dc}.pico.t3{box-shadow:inset 0 0 0 2px #ffd34d,0 0 10px rgba(255,211,77,.35)}
+.up[data-a]{cursor:pointer}.up.look{outline:2px solid var(--sun);outline-offset:2px;border-radius:8px}
+.pprev{display:flex;align-items:center;gap:12px;margin:6px auto 0;max-width:460px;padding:8px 10px;border-radius:10px;background:#141820;box-shadow:inset 0 0 0 2px #2a2f3a}
+.pprev canvas{width:120px;height:90px;image-rendering:pixelated;flex:none;background:radial-gradient(ellipse at 50% 60%,rgba(255,225,77,.16),transparent 65%)}
+.pprev>div{flex:1;min-width:0}.pprev b{display:block;font-size:15px}.pprev span{display:block;font-size:12px;color:var(--mute)}.pprev span.pix{color:var(--sun);font-size:11px}
+.pnote{text-align:center;font-size:12px;color:var(--mute);margin:4px 0 0}
 .up.fitted{background:rgba(255,211,77,.07);border-radius:8px}.up .btn.sm.on{background:var(--sun);color:#111}
 #h-wpn{left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 14px);display:flex;gap:10px;padding:0}
 #h-wpn .w{display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(13,15,21,.72);border-radius:10px;color:var(--paper)}
@@ -143,8 +148,9 @@ table.board .fl{display:inline-flex;width:16px;height:11px;margin-right:7px;vert
 .carpick span{font-size:13px;color:var(--mute);font-weight:500}
 
 /* garage */
-.gar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:center}
-@media (max-width:700px){.gar{grid-template-columns:minmax(0,1fr)}}
+.gar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.gleft{position:sticky;top:8px;z-index:2}
+@media (max-width:700px){.gar{grid-template-columns:minmax(0,1fr)}.gleft{background:var(--bg,#0f121a);padding-bottom:6px}.gleft .turn canvas{width:min(70%,300px)}}
 .turn{position:relative;display:flex;align-items:center;justify-content:center;gap:6px}
 .turn canvas{width:min(100%,400px);aspect-ratio:4/3;image-rendering:pixelated;background:radial-gradient(ellipse at 50% 62%,rgba(255,255,255,.14),transparent 62%)}
 .turn .arr{width:48px;height:64px;border:2px solid var(--line);border-radius:4px;display:grid;place-items:center;flex:none;background:rgba(27,30,40,.8)}
@@ -778,6 +784,47 @@ function buildBuggyVox(sp, pt, PV) {
   // number board
   v.box(5, 5, 7, 6, W - 5, 10, 0xf7f5ee); v.set(5, 7, 8, DK);
   return v;
+}
+
+// ---- garage preview of one part: the part on its own, turning, and the car with that part lit up where it is fitted ----
+// built by drawing the car with the part and without it: the voxels that differ are the part
+const PART_WHERE = { engine: 'On the bonnet', brakes: 'Behind the wheel spokes: the calipers', susp: 'Roof bar, rear wing and sills', turbo: 'On the roof', tyres: 'Round the tyre shoulders', tread: 'Over the wheel arches', crew: 'In the pit box, not on the car', weapon: 'On the roof' };
+const _partPrevCache = {};
+function crewVox() {                 // a little pit crew member with a wheel gun, for the crew 'part'
+  const v = new Vox(8, 8, 14), SUIT = 0xe0262c, SK = 0xf0c8a0, DK = 0x25252d;
+  v.box(2, 2, 0, 4, 4, 5, DK); v.box(4, 2, 0, 6, 4, 5, DK);                // legs
+  v.box(2, 1, 5, 6, 5, 10, SUIT); v.box(2, 1, 8, 6, 5, 9, 0xf7f5ee);        // overalls with a white band
+  v.box(1, 2, 6, 2, 4, 9, SUIT); v.box(6, 2, 6, 7, 4, 9, SUIT);             // arms
+  v.box(3, 2, 10, 5, 4, 12, SK); v.box(2, 1, 12, 6, 5, 14, 0xffd34d);       // head and helmet
+  v.box(6, 3, 5, 8, 4, 7, 0x8a8a96); v.set(7, 3, 7, 0x8a8a96);              // the wheel gun
+  return v;
+}
+function partPreview(carId, paint, baseVis, slot, val) {
+  const key = carId + ':' + paint + ':' + slot + ':' + val + ':' + JSON.stringify(baseVis || {});
+  if (_partPrevCache[key]) return _partPrevCache[key];
+  const sp = CAR_BY_ID[carId], pt = sp.paints[paint % sp.paints.length];
+  const without = Object.assign({}, baseVis); delete without[slot];
+  const withP = Object.assign({}, baseVis); if (val != null) withP[slot] = val;
+  const A = buildCarVox(sp, pt, { vis: without }), B = buildCarVox(sp, pt, { vis: withP }), H = buildCarVox(sp, pt, { vis: withP });
+  let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1, y1 = -1, z1 = -1;
+  const diff = [];
+  for (let z = 0; z < B.sz; z++) for (let y = 0; y < B.sy; y++) for (let x = 0; x < B.sx; x++) {
+    const fb = B.get(x, y, z); if (!fb) continue;
+    const fa = A.get(x, y, z);
+    if (fa !== fb || A.col(x, y, z) !== B.col(x, y, z)) {
+      diff.push(x, y, z); H.set(x, y, z, 0xffe14d, 2);
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); z0 = Math.min(z0, z); x1 = Math.max(x1, x); y1 = Math.max(y1, y); z1 = Math.max(z1, z);
+    }
+  }
+  let part = null;
+  if (slot === 'crew') part = crewVox();
+  else if (diff.length) {
+    const P = new Vox(x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1);
+    for (let i = 0; i < diff.length; i += 3) { const x = diff[i], y = diff[i + 1], z = diff[i + 2]; P.set(x - x0, y - y0, z - z0, B.col(x, y, z), B.get(x, y, z)); }
+    part = P;
+  }
+  const o = { noGround: true };
+  return (_partPrevCache[key] = { part: part && part.toModel(o), car: B.toModel(o), hl: diff.length ? H.toModel(o) : null, n: diff.length / 3 });
 }
 
 const _carModelCache = {};
@@ -3740,17 +3787,23 @@ const UI = (() => {
     Audio2.music(name !== 'pause');
   }
   const ICON_OF = { engine: 'engine', brakes: 'brakes', susp: 'susp', turbo: 'turbo', tyres: 'tgrip', tread: 'twet', crew: 'crew' };
+  let gPrev = null;            // the part or weapon picked in the garage list to look at: { slot, val, name, kind, id }
   const upPanel = () => {
     const P = partsSave(), cr = Save.d.credits;
     const row = (p) => {
       const own = !!P.own[p.id], on = P.eq[p.slot] === p.id;
       const btn = on ? '<button class="btn sm on" data-a="pequip" data-v="' + p.id + '">Fitted</button>' : own ? '<button class="btn sm" data-a="pequip" data-v="' + p.id + '">Fit</button>' : '<button class="btn sm" data-a="pbuy" data-v="' + p.id + '"' + (cr >= p.price ? '' : ' disabled') + '>' + fmtCr(p.price) + '</button>';
-      return '<div class="up' + (on ? ' fitted' : '') + '"><img class="pico t' + p.tier + '" src="' + partIcon(ICON_OF[p.slot], p.tier, p.vis) + '" alt=""><div><b>' + p.name + '</b><span>' + p.what + '</span></div>' + btn + '</div>';
+      return '<div class="up' + (on ? ' fitted' : '') + (gPrev && gPrev.id === p.id ? ' look' : '') + '" data-a="pprev" data-v="' + p.id + '"><img class="pico t' + p.tier + '" src="' + partIcon(ICON_OF[p.slot], p.tier, p.vis) + '" alt=""><div><b>' + p.name + '</b><span>' + p.what + '</span></div>' + btn + '</div>';
     };
     return '<div class="ups"><div class="pix uph">Parts · fitted on every car you own</div>' + PART_SLOTS.map((sl) => {
       const fit = P.eq[sl.id] && P.own[P.eq[sl.id]] ? PART_BY[P.eq[sl.id]].name : 'Stock';
       return '<div class="uslot"><div class="pix ush">' + sl.name + ' · ' + fit + '</div>' + PARTS.filter((p) => p.slot === sl.id).map(row).join('') + '</div>';
     }).join('') + wpnPanel() + '</div>';
+  };
+  // the card under the turntable for the part picked in the list: the part turning on its own, where it goes on the car
+  const prevCard = () => {
+    if (!gPrev) return '<p class="pnote">Tap a part or weapon in the list to see it on its own and where it goes on the car.</p>';
+    return '<div class="pprev"><canvas id="ppart" width="30" height="22"></canvas><div><span class="pix">' + gPrev.slotName + '</span><b>' + gPrev.name + '</b><span>' + PART_WHERE[gPrev.slot] + (gPrev.slot !== 'crew' ? ' · lit up in yellow on the car' : '') + (gPrev.owned ? '' : ' · shown before you buy it') + '</span></div><button class="btn sm" data-a="pprev" data-v="">Close</button></div>';
   };
   const wpnPanel = () => {
     const own = wpnOwned(), eq = Save.d.weq, cr = Save.d.credits;
@@ -3761,7 +3814,7 @@ const UI = (() => {
       const k = Math.max(0, lv - 1), nx = Math.min(WPN_MAX - 1, lv);
       const st1 = (i) => w.id === 'sp' ? w.ammo[i] + ' ions, shove ' + w.push[i] + (w.barrels[i] > 1 ? ', ' + w.barrels[i] + ' barrels' : '') : w.id === 'ra' ? w.ammo[i] + ' shells, burst ' + w.rad[i] + (w.tubes[i] > 1 ? ', twin tubes' : '') : w.ammo[i] + ' drops, slows to ' + Math.round(w.slow[i] * 100) + '%' + (w.pair[i] > 1 ? ', two at a time' : '');
       const stat = st1(k) + (lv && lv < WPN_MAX ? ' · next: ' + st1(nx) : '');
-      return '<div class="up' + (on ? ' fitted' : '') + '"><img class="pico t' + lv + '" src="' + partIcon(w.id, Math.max(1, lv)) + '" alt=""><div><b>' + w.name + (lv ? ' ' + GRADE[lv - 1] : '') + '</b><span>' + w.what + (lv ? ' · ' + stat : ' · not owned') + '</span></div>' + fit + buy + '</div>';
+      return '<div class="up' + (on ? ' fitted' : '') + (gPrev && gPrev.id === w.id ? ' look' : '') + '" data-a="pprev" data-v="' + w.id + '"><img class="pico t' + lv + '" src="' + partIcon(w.id, Math.max(1, lv)) + '" alt=""><div><b>' + w.name + (lv ? ' ' + GRADE[lv - 1] : '') + '</b><span>' + w.what + (lv ? ' · ' + stat : ' · not owned') + '</span></div>' + fit + buy + '</div>';
     }).join('') + '</div>';
   };
   const bar = (title, back, extra) => '<div class="bar"><button class="back" data-a="' + back + '" aria-label="Back">' + ICON_BACK + '</button><h2>' + title + '</h2>' + (extra || '<div class="credits num">' + fmtCr(Save.d.credits) + '<small>CR</small></div>') + '</div>';
@@ -3812,7 +3865,7 @@ const UI = (() => {
       if (from) { garageFrom = from; garageIdx = Math.max(0, CARS.findIndex(c => c.id === Save.d.car)); }
       const c = CARS[garageIdx], owned = !!Save.d.owned[c.id], cur = Save.d.car === c.id, p = Save.d.paint[c.id] || 0;
       const st = (label, v) => '<div class="stat"><span>' + label + '</span><div class="tr"><i style="width:' + Math.round(clamp(v, 0.05, 1) * 100) + '%"></i></div></div>';
-      return '<section class="screen">' + bar('Garage', garageFrom === 'rally' ? 'rally' : garageFrom === 'circuits' ? 'circuits' : 'title') + '<div class="scroll"><div class="wrap"><div class="gar"><div class="turn"><button class="arr" data-a="gprev" aria-label="Previous car">' + ICON_BACK + '</button><canvas id="turn" width="96" height="72"></canvas><button class="arr" data-a="gnext" aria-label="Next car">' + ICON_FWD + '</button></div>' +
+      return '<section class="screen">' + bar('Garage', garageFrom === 'rally' ? 'rally' : garageFrom === 'circuits' ? 'circuits' : 'title') + '<div class="scroll"><div class="wrap"><div class="gar"><div class="gleft"><div class="turn"><button class="arr" data-a="gprev" aria-label="Previous car">' + ICON_BACK + '</button><canvas id="turn" width="96" height="72"></canvas><button class="arr" data-a="gnext" aria-label="Next car">' + ICON_FWD + '</button></div>' + prevCard() + '</div>' +
         '<div class="ginfo"><span class="pix" style="color:var(--hot)">' + (garageIdx + 1) + ' / ' + CARS.length + ' · ' + ({ fwd: 'Front-wheel drive', rwd: 'Rear-wheel drive', awd: 'All-wheel drive' })[c.drive] + '</span><h3>' + c.name + '</h3><p>' + c.tag + '</p>' +
         st('Power', (c.power - 0.7) / 0.55) + st('Top speed', (c.top - 0.75) / 0.38) + st('Grip', (c.grip - 0.85) / 0.25) + st('Steering', (c.steer - 0.85) / 0.3) + st('Loose ground', (c.loose - 0.85) / 0.47) +
         '<div class="sw">' + c.paints.map((pt, i) => '<button class="swatch' + (i === p ? ' on' : '') + '" data-a="paint" data-v="' + i + '" aria-label="Paint ' + (i + 1) + '" style="background:' + cssCol(pt.body) + '"><i style="background:' + cssCol(pt.acc) + '"></i></button>').join('') + '</div>' +
@@ -3977,6 +4030,13 @@ const UI = (() => {
       case 'rally': Audio2.click(); { const ci = v != null && v !== '' && !isNaN(+v) ? +v : curCountry; if (!COUNTRIES[ci]) show('circuits'); else show('rally', ci); } break;
       case 'locked': Audio2.deny(); toast('Finish top ' + UNLOCK_POS + ' in ' + COUNTRIES[+v - 1].name); break;
       case 'garage': Audio2.click(); show('garage', v || 'title'); break;
+      case 'pprev': {
+        Audio2.click();
+        if (!v || (gPrev && gPrev.id === v)) gPrev = null;
+        else if (PART_BY[v]) { const p = PART_BY[v]; gPrev = { id: v, slot: p.slot, val: p.vis, name: p.name, slotName: (PART_SLOTS.find((q) => q.id === p.slot) || {}).name, owned: !!partsSave().own[v] }; }
+        else if (WPN_BY[v]) { const lv = wpnOwned()[v] || 0; gPrev = { id: v, slot: 'weapon', val: v + Math.max(1, lv), name: WPN_BY[v].name + ' ' + GRADE[Math.max(1, lv) - 1], slotName: 'Weapon', owned: lv > 0 }; }
+        const sc = document.querySelector('#ui .scroll'), top = sc ? sc.scrollTop : 0; show('garage'); const sc2 = document.querySelector('#ui .scroll'); if (sc2) sc2.scrollTop = top;
+      } break;
       case 'gprev': Audio2.click(); garageIdx = (garageIdx + CARS.length - 1) % CARS.length; show('garage'); break;
       case 'gnext': Audio2.click(); garageIdx = (garageIdx + 1) % CARS.length; show('garage'); break;
       case 'paint': Audio2.click(); Save.d.paint[CARS[garageIdx].id] = +v; Save.store(); show('garage'); break;
@@ -4097,7 +4157,15 @@ const UI = (() => {
   U.hud = (G, dt) => {
     ang += dt * 0.9;
     const tc = $('turn');
-    if (tc) { if (screen === 'champ') { const m = getModel('trophy'); bakeModel(m, 96); const c = tc.getContext('2d'); c.clearRect(0, 0, 96, 72); drawBaked(c, m, 48, 52, ang); } else { const u = partsUp(partsFitted()), own = wpnOwned(), w = Save.d.weq[0], vis = Object.assign({}, u && u.vis, own[w] ? { weapon: w + own[w] } : {}); drawCar(tc, CARS[garageIdx].id, Save.d.paint[CARS[garageIdx].id] || 0, ang, Object.keys(vis).length ? vis : null); } }
+    if (tc) { if (screen === 'champ') { const m = getModel('trophy'); bakeModel(m, 96); const c = tc.getContext('2d'); c.clearRect(0, 0, 96, 72); drawBaked(c, m, 48, 52, ang); } else { const u = partsUp(partsFitted()), own = wpnOwned(), w = Save.d.weq[0], vis = Object.assign({}, u && u.vis, own[w] ? { weapon: w + own[w] } : {}); const cid = CARS[garageIdx].id, pnt = Save.d.paint[cid] || 0;
+        if (gPrev && screen === 'garage') {
+          const pv = partPreview(cid, pnt, vis, gPrev.slot, gPrev.val), c2 = tc.getContext('2d'); c2.imageSmoothingEnabled = false; c2.clearRect(0, 0, 96, 72);
+          const m = pv.hl && (G.time * 2.4 % 2) < 1.2 ? pv.hl : pv.car;      // the part blinks yellow where it is fitted
+          c2.globalAlpha = 0.3; drawStackShadowLive(c2, m, 48, 72 * 0.66, ang, 0); c2.globalAlpha = 1; drawStackLive(c2, m, 48, 72 * 0.66, ang);
+          const pc = $('ppart');
+          if (pc && pv.part) { const W3 = Math.max(12, Math.ceil(Math.max(pv.part.sw, pv.part.sh) * 1.2 + pv.part.n * 0.8)); if (pc.width !== W3) { pc.width = W3; pc.height = Math.ceil(W3 * 0.75); } }   // zoom so a small part fills its window
+          if (pc) { const c3 = pc.getContext('2d'); c3.imageSmoothingEnabled = false; c3.clearRect(0, 0, pc.width, pc.height); if (pv.part) drawStackLive(c3, pv.part, pc.width / 2, pc.height * 0.62, ang * 1.4); }
+        } else drawCar(tc, cid, pnt, ang, Object.keys(vis).length ? vis : null); } }
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
     pollPad();
     if (!G.run || $('hud').hidden) return;
