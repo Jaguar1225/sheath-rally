@@ -51,6 +51,8 @@ button:focus-visible,.swatch:focus-visible{outline:3px solid var(--sun);outline-
 .hull.chg{height:3px;margin:3px 0 0}.hull.chg em{background:#8fe9ff}.hull.heat{height:3px;margin:2px 0 0}#h-wpn u{text-decoration:none;color:#ff6a6a}
 @keyframes popup{0%{opacity:0;margin-top:6px}20%{opacity:1;margin-top:0}100%{opacity:0;margin-top:-18px}}
 .ntag.pop{background:#ffd34d;color:#111;font-weight:700;animation:popup .7s ease-out forwards}
+.panel.mode .opt{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0}
+.panel.mode .opt span{display:block;font-size:12px;color:var(--mute)}
 .meta b.kart{display:inline-block;margin-top:4px;font-size:12px;color:var(--sun)}
 .ntag.lock{outline:2px solid #ff5a5a;outline-offset:2px;color:#ffb0b0}
 .hull{width:150px;height:6px;margin:4px 0 2px;background:rgba(255,255,255,.12);border-radius:3px;overflow:hidden}.hull em{display:block;height:100%;transition:width .15s}
@@ -3800,7 +3802,7 @@ const UI = (() => {
           '<div class="tg num"><span>' + medalDot(3) + ' ' + fmtTime(mt[2]) + '</span><span>' + medalDot(2) + ' ' + fmtTime(mt[1]) + '</span><span>' + medalDot(1) + ' ' + fmtTime(mt[0]) + '</span></div></div>' +
           '<div style="display:flex;flex-direction:column;gap:6px"><button class="btn go sm" data-a="drive" data-v="' + s.id + '">Drive</button><button class="btn sm" data-a="duel" data-v="' + s.id + '">2P duel</button>' + (NET.avail ? '<button class="btn sm" data-a="vsai" data-v="' + s.id + '">vs AI</button>' : '') + '</div></div>';
       });
-      h += '</div><div style="display:flex;flex-direction:column;gap:10px"><button class="panel carpick" data-a="garage" data-v="rally"><canvas width="64" height="48" id="pickcar"></canvas><div style="text-align:left;flex:1"><b>' + car.name + '</b><span>Change car or paint</span></div>' + ICON_FWD.replace('<svg', '<svg width="18" height="18"') + '</button>' +
+      h += '</div><div style="display:flex;flex-direction:column;gap:10px"><button class="panel carpick" data-a="garage" data-v="rally"><canvas width="64" height="48" id="pickcar"></canvas><div style="text-align:left;flex:1"><b>' + car.name + '</b><span>Change car or paint</span></div>' + ICON_FWD.replace('<svg', '<svg width="18" height="18"') + '</button>' + modePanel('rally') +
         (aiStandings(c.id) ? '<div class="panel side"><h3>Standings vs AI · ' + aiStandings(c.id).n + ' of ' + c.stages.length + '</h3>' + boardRows(aiStandings(c.id).rows, timeCells) + '</div>' : '') +
         '<div class="panel side"><h3>Classification' + (rb ? (rb.complete ? '' : ' after ' + rb.done + ' of 3 stages') : '') + '</h3>' + (rb ? boardRows(rb.rows, timeCells) : '<p class="note">Seven rivals are waiting. Drive a stage to get on the board.</p>') +
         (rb && rb.complete ? '<p class="note">' + (rb.pos <= UNLOCK_POS ? (ci + 1 < COUNTRIES.length ? COUNTRIES[ci + 1].name + ' is open. ' : '') + 'Drive any stage again to improve your total.' : 'You need a top-' + UNLOCK_POS + ' finish to open ' + (COUNTRIES[ci + 1] ? COUNTRIES[ci + 1].name : 'the finale') + '. Improve any stage time.') + '</p>' : '') + '</div></div></div></div></div></section>';
@@ -3866,7 +3868,7 @@ const UI = (() => {
           '<div class="tg num"><span>' + medalDot(3) + ' ' + fmtTime(mt[2]) + '</span><span>' + medalDot(2) + ' ' + fmtTime(mt[1]) + '</span><span>' + medalDot(1) + ' ' + fmtTime(mt[0]) + '</span></div></div>' +
           '<div style="display:flex;flex-direction:column;gap:6px"><button class="btn go sm" data-a="drive" data-v="' + s.id + '">Race</button><button class="btn sm" data-a="duel" data-v="' + s.id + '">2P duel</button>' + (NET.avail ? '<button class="btn sm" data-a="vsai" data-v="' + s.id + '">vs AI</button>' : '') + '</div></div>';
       });
-      h += '</div><div style="display:flex;flex-direction:column;gap:10px"><button class="panel carpick" data-a="garage" data-v="circuits"><canvas width="64" height="48" id="pickcar"></canvas><div style="text-align:left;flex:1"><b>' + car.name + '</b><span>Change car or paint</span></div></button>' +
+      h += '</div><div style="display:flex;flex-direction:column;gap:10px"><button class="panel carpick" data-a="garage" data-v="circuits"><canvas width="64" height="48" id="pickcar"></canvas><div style="text-align:left;flex:1"><b>' + car.name + '</b><span>Change car or paint</span></div></button>' + modePanel('circuits') +
         (aiStandings('gp') ? '<div class="panel side"><h3>Standings vs AI · ' + aiStandings('gp').n + ' of ' + GP.stages.length + '</h3>' + boardRows(aiStandings('gp').rows, timeCells) + '</div>' : '') + '<div class="panel side"><h3>Grand Prix standings' + (rb ? (rb.complete ? '' : ' after ' + rb.done + ' of ' + GP.stages.length) : '') + '</h3>' + (rb ? boardRows(rb.rows, timeCells) : '<p class="note">Race a circuit to get on the board. Totals add up over every circuit you have raced.</p>') + '</div></div></div></div></div></section>';
       return h;
     },
@@ -3989,7 +3991,7 @@ const UI = (() => {
       case 'gbuy': { const c = CARS[garageIdx]; if (Save.d.credits >= c.price) { Save.d.credits -= c.price; Save.d.owned[c.id] = 1; Save.d.car = c.id; Save.store(); Audio2.buy(); show('garage'); } else Audio2.deny(); } break;
       case 'settings': Audio2.click(); confirmReset = false; show('settings', v || 'title'); break;
       case 'set': {
-        const k = el.dataset.k; set()[k] = isNaN(+v) ? v : +v; Save.store(); applySettings(); Audio2.click(); show('settings'); if (k === 'voice' && +v === 1) Audio2.call(['ready', 'crest', 'lhp']);
+        const k = el.dataset.k; set()[k] = isNaN(+v) ? v : +v; Save.store(); applySettings(); Audio2.click(); if (el.dataset.back === 'rally') show('rally', curCountry); else show(el.dataset.back || 'settings'); if (k === 'voice' && +v === 1) Audio2.call(['ready', 'crest', 'lhp']);
       } break;
       case 'askerase': confirmReset = true; show('settings'); break;
       case 'noerase': confirmReset = false; show('settings'); break;
@@ -4860,6 +4862,14 @@ function duelHud() {
   });
 }
 
+// race mode beside the stage list: a clean race or a race with weapons, for vs AI and for 2P duels (the room sets it online)
+function modePanel(back) {
+  const st = Save.d.set, seg = (key) => '<div class="seg">' + [[0, 'Clean'], [1, 'Weapons']].map(o => '<button data-a="set" data-back="' + back + '" data-k="' + key + '" data-v="' + o[0] + '" class="' + ((st[key] !== 0 ? 1 : 0) === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div>';
+  return '<div class="panel side mode"><h3>Race mode</h3>' +
+    '<div class="opt"><div><b>vs AI</b><span>' + (st.wpnAi !== 0 ? 'F fires the weapon fitted in the Garage' : 'No shots: just racing') + '</span></div>' + seg('wpnAi') + '</div>' +
+    '<div class="opt"><div><b>2P duel</b><span>' + (st.wpnDuel !== 0 ? 'Player one F, player two \'' : 'No shots: just racing') + '</span></div>' + seg('wpnDuel') + '</div>' +
+    '<p class="note">Online rooms: the host picks it in the room.</p></div>';
+}
 // ==== 95_circuits.js ====
 // Closed circuits raced over several laps, with an F1-style pit lane beside the main straight.
 // A circuit is one lap made of corner sequences from the rally stages (closed by rl-side search, see README), and the
@@ -4883,7 +4893,7 @@ const CIRCUITS = [
 const CIRCUIT_KART = {
   gp1: { kind: 'speed', label: 'Speed ring · two big ramps' },
   gp2: { kind: 'finger', label: 'Finger map · four hairpins in a row' },
-  gp3: { kind: 'drift', label: 'Drift jumps · kickers before every corner' },
+  gp3: { kind: 'drift', label: 'Drift jumps · corner kickers' },
   gp4: { kind: 'canyon', label: 'Jump canyon · three tall ramps a lap' },
   gp5: { kind: 'draft', label: 'Slipstream · tuck in behind to be pulled' },
 };
